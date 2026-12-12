@@ -296,7 +296,7 @@ class AsistenteFuncionesIntegracionTest {
         long vieja = mesa(base + 1, ana);
         long reciente = mesa(base + 2, ana);
         insertar("INSERT INTO ordenes(fecha_apertura,estatus,total,id_usuario,id_mesa,tipo,servicio,numero_comanda) "
-                + "VALUES (?, 'SERVIDO', 320, ?, ?, 'LOZA', 'COMIDA', 1)", LocalDateTime.now().minusHours(3), ana, vieja);
+                + "VALUES (?, 'SERVIDO', 320, ?, ?, 'LOZA', 'COMIDA', 1)", LocalDateTime.now().minusHours(3).minusMinutes(30).minusSeconds(30), ana, vieja);
         insertar("INSERT INTO ordenes(fecha_apertura,estatus,total,id_usuario,id_mesa,tipo,servicio,numero_comanda) "
                 + "VALUES (?, 'PREPARANDO', 80, ?, ?, 'LOZA', 'COMIDA', 2)", LocalDateTime.now().minusMinutes(30), ana, reciente);
 
@@ -308,9 +308,9 @@ class AsistenteFuncionesIntegracionTest {
             var f = fila(t, i);
             if (f.get(0).contains("Ana " + sufijo)) nuestras.add(f);
         }
-        assertEquals(1, nuestras.size(), "solo la de hace 3 horas");
+        assertEquals(1, nuestras.size(), "solo la de hace 3 horas y media");
         assertEquals("Mesa " + (base + 1) + " · Ana " + sufijo, nuestras.get(0).get(0));
-        assertEquals("3 h", nuestras.get(0).get(1));
+        assertEquals("3 h 30 min", nuestras.get(0).get(1)); // 30 s de margen: MySQL redondea al segundo
 
         // "¿Qué mesas están abiertas?" también debe ver la SERVIDA: sigue ocupando la mesa.
         responde(new Accion(HerramientasAsistente.MESAS, mapa("filtro", "ABIERTAS", "mesera", "ana " + sufijo)));

@@ -136,4 +136,15 @@ public record Periodo(LocalDate desde, LocalDate hasta, String nombre) {
         return d.getDayOfWeek().getDisplayName(TextStyle.FULL, ES) + " " + d.getDayOfMonth() + " de "
                 + d.getMonth().getDisplayName(TextStyle.FULL, ES);
     }
+
+    private static final String[] MESES_CORTOS = {"ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"};
+
+    /**
+     * "2 may 2026" o "2 may" (sin año). A mano y no con el patrón MMM: cada
+     * versión de Java abrevia distinto ("may" en 21, "may." en 17) y el CI corre
+     * con otra que el servidor.
+     */
+    static String fechaCorta(LocalDate f, boolean conAnio) {
+        return f.getDayOfMonth() + " " + MESES_CORTOS[f.getMonthValue() - 1] + (conAnio ? " " + f.getYear() : "");
+    }
 }

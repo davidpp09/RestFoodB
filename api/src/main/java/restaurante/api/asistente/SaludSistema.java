@@ -47,7 +47,6 @@ public class SaludSistema {
     @Value("${asistente.salud.servicio-chequeo:restfood-salud.service}") private String servicioChequeo;
 
     private static final DateTimeFormatter HORA = DateTimeFormatter.ofPattern("H:mm");
-    private static final DateTimeFormatter DIA_HORA = DateTimeFormatter.ofPattern("d MMM H:mm", Periodo.ES);
 
     public List<Revision> revisar() {
         var lista = new ArrayList<Revision>();
@@ -105,7 +104,7 @@ public class SaludSistema {
             var m = Pattern.compile("(\\d{8})-(\\d{6})-([0-9a-f]+)\\.jar").matcher(real);
             if (!m.matches()) return Optional.of(real);
             var cuando = LocalDateTime.parse(m.group(1) + m.group(2), DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
-            return Optional.of(m.group(3) + " del " + cuando.format(DIA_HORA));
+            return Optional.of(m.group(3) + " del " + Periodo.fechaCorta(cuando.toLocalDate(), false) + " " + cuando.format(HORA));
         } catch (IOException | RuntimeException e) {
             return Optional.empty();
         }
@@ -204,7 +203,7 @@ public class SaludSistema {
         var hoy = LocalDate.now();
         if (t.toLocalDate().equals(hoy)) return "Hoy " + t.format(HORA);
         if (t.toLocalDate().equals(hoy.minusDays(1))) return "Ayer " + t.format(HORA);
-        return t.format(DIA_HORA);
+        return Periodo.fechaCorta(t.toLocalDate(), false) + " " + t.format(HORA);
     }
 
     private Optional<String> systemctl(String unidad, String propiedad) {

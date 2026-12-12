@@ -158,7 +158,6 @@ public class CartaAsistente {
 
     // ───────────────────────── historial ─────────────────────────
 
-    private static final DateTimeFormatter FECHA = DateTimeFormatter.ofPattern("d MMM yyyy", Periodo.ES);
 
     Tarjeta historial(Map<String, Object> p, List<PlanificadorPrecios.Platillo> carta) {
         String nombre = texto(p, "nombre");
@@ -180,12 +179,12 @@ public class CartaAsistente {
             return Tarjeta.reporte(titulo, m, m, List.of(), null);
         }
         var filas = cambios.stream().map(h -> List.of(
-                h.fecha().atZoneSameInstant(ZoneId.systemDefault()).format(FECHA),
+                Periodo.fechaCorta(h.fecha().atZoneSameInstant(ZoneId.systemDefault()).toLocalDate(), true),
                 h.campo() == CampoPrecio.COMIDA ? "comida" : "desayuno",
                 (h.precioAnterior() == null ? "—" : Detalles.dinero(h.precioAnterior())) + " → " + Detalles.dinero(h.precioNuevo()),
                 h.usuario())).toList();
         var ultimo = cambios.get(0);
-        String voz = "El último cambio de " + platillo.nombre() + " fue el " + ultimo.fecha().format(FECHA)
+        String voz = "El último cambio de " + platillo.nombre() + " fue el " + Periodo.fechaCorta(ultimo.fecha().atZoneSameInstant(ZoneId.systemDefault()).toLocalDate(), true)
                 + ": " + Detalles.dinero(ultimo.precioNuevo()) + " en " + (ultimo.campo() == CampoPrecio.COMIDA ? "comida." : "desayuno.");
         return Tarjeta.reporte(titulo, null, voz, List.of(), new Tarjeta.Tabla(List.of("Fecha", "Precio", "Cambio", "Quién"), filas));
     }
