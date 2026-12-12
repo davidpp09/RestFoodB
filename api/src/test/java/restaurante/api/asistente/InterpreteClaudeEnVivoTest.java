@@ -81,6 +81,7 @@ class InterpreteClaudeEnVivoTest {
         var r = pide("cierra la mesa 5");
         assertTrue(r.acciones().isEmpty(), r.acciones().toString());
         assertFalse(r.texto().isBlank());
+        assertFalse(r.texto().toLowerCase().contains("caja"), "no debe inventar dónde se hace: " + r.texto());
     }
 
     @Test @Order(7) void saldo() {
