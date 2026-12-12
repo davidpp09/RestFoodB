@@ -27,6 +27,13 @@ public class PropuestasPendientes {
         return UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     }
 
+    /** Crea, guarda y devuelve una propuesta nueva para ese usuario. */
+    public Propuesta crear(Long idUsuario, String titulo, Cambio cambio, java.util.List<String> avisos) {
+        var propuesta = new Propuesta(nuevoId(), idUsuario, reloj.get(), titulo, cambio, avisos == null ? java.util.List.of() : avisos);
+        guardar(propuesta);
+        return propuesta;
+    }
+
     public void guardar(Propuesta propuesta) {
         purgar();
         pendientes.put(propuesta.id(), propuesta);

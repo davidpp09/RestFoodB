@@ -36,6 +36,12 @@ public class ProductoService {
 
     @Transactional
     public DatosRespuestaProducto registrar(DatosRegistroProducto datos, Usuario usuario) {
+        return registrar(datos, usuario, "CARTA");
+    }
+
+    /** {@code origen} queda en el historial de precios: "CARTA" desde la pantalla, "ASISTENTE" desde el asistente. */
+    @Transactional
+    public DatosRespuestaProducto registrar(DatosRegistroProducto datos, Usuario usuario, String origen) {
         Categoria categoria = categoriaRepository.findById(datos.id_categoria()).orElseThrow();
         // El nombre es único: si existe un producto con borrado suave se reutiliza ese registro
         var existente = repository.buscarPorNombreParaEditar(datos.nombre());
@@ -43,11 +49,11 @@ public class ProductoService {
             Producto revivido = repository.buscarParaEditar(existente.get().getId_productos()).orElseThrow();
             var antes = precios(revivido);
             revivido.restaurar(datos, categoria);
-            auditar(revivido, antes, usuario, "CARTA");
+            auditar(revivido, antes, usuario, origen);
             return new DatosRespuestaProducto(revivido);
         }
         Producto producto = repository.save(new Producto(datos, categoria));
-        auditar(producto, new BigDecimal[]{null, null}, usuario, "CARTA");
+        auditar(producto, new BigDecimal[]{null, null}, usuario, origen);
         return new DatosRespuestaProducto(producto);
     }
 

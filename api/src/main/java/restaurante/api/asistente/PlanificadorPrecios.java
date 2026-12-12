@@ -63,17 +63,22 @@ public final class PlanificadorPrecios {
      * Así "pozole" no arrastra a "pozole grande" si existe un "Pozole" exacto.
      */
     public static List<Platillo> buscarPorNombre(List<Platillo> carta, String consulta) {
+        return buscarPorNombre(carta, Platillo::nombre, consulta);
+    }
+
+    /** La misma búsqueda para cualquier lista con nombre (personas, platillos quitados…). */
+    public static <T> List<T> buscarPorNombre(List<T> lista, java.util.function.Function<T, String> nombreDe, String consulta) {
         String q = normalizar(consulta);
         if (q.isEmpty()) return List.of();
-        var exactos = carta.stream().filter(p -> normalizar(p.nombre()).equals(q)).toList();
+        var exactos = lista.stream().filter(p -> normalizar(nombreDe.apply(p)).equals(q)).toList();
         if (!exactos.isEmpty()) return exactos;
-        var contienen = carta.stream().filter(p -> normalizar(p.nombre()).contains(q)).toList();
+        var contienen = lista.stream().filter(p -> normalizar(nombreDe.apply(p)).contains(q)).toList();
         if (!contienen.isEmpty()) return contienen;
         // "el chilaquil" o "la mila de pollo": los artículos no son parte del nombre buscado.
         var palabras = Arrays.stream(q.split(" ")).filter(w -> !VACIAS.contains(w)).toArray(String[]::new);
         if (palabras.length == 0) return List.of();
-        return carta.stream().filter(p -> {
-            var delNombre = normalizar(p.nombre()).split(" ");
+        return lista.stream().filter(p -> {
+            var delNombre = normalizar(nombreDe.apply(p)).split(" ");
             return Arrays.stream(palabras).allMatch(w -> Arrays.stream(delNombre).anyMatch(n -> n.startsWith(w)));
         }).toList();
     }

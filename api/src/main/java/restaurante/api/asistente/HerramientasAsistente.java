@@ -19,6 +19,16 @@ public final class HerramientasAsistente {
     public static final String CONSULTAR = "consultar_precios";
     public static final String PROPONER = "proponer_cambio_precios";
     public static final String SALDO = "consultar_saldo";
+    public static final String VENTAS = "consultar_ventas";
+    public static final String PLATILLOS_VENDIDOS = "consultar_platillos_vendidos";
+    public static final String VENTAS_PERSONA = "consultar_ventas_por_persona";
+    public static final String CANCELADOS = "consultar_platillos_cancelados";
+    public static final String ALTA = "proponer_alta_platillo";
+    public static final String ESTADO = "proponer_estado_platillo";
+    public static final String HISTORIAL = "consultar_historial_precios";
+    public static final String MESAS = "consultar_mesas";
+    public static final String ASIGNAR = "proponer_asignar_mesas";
+    public static final String CUBRIR = "proponer_cubrir_turno";
 
     public record Definicion(String nombre, String descripcion, Map<String, Object> propiedades) {}
 
@@ -32,6 +42,37 @@ public final class HerramientasAsistente {
 
     private static Map<String, Object> opciones(String descripcion, String... valores) {
         return Map.of("type", "string", "enum", List.of(valores), "description", descripcion);
+    }
+
+    private static Map<String, Object> enteroONulo(String descripcion) {
+        return Map.of("type", List.of("integer", "null"), "description", descripcion);
+    }
+
+    private static Map<String, Object> listaDeTextos(String descripcion) {
+        return Map.of("type", "array", "items", Map.of("type", "string"), "description", descripcion);
+    }
+
+    /**
+     * El periodo de un reporte. El modelo solo clasifica lo que dijo el usuario;
+     * las fechas exactas las calcula {@link Periodo}.
+     */
+    private static Object[] periodo() {
+        return new Object[]{
+                "periodo", opciones("Periodo que pidió el usuario. MES es un mes por nombre (\"noviembre\"); DIA, una "
+                        + "fecha concreta (\"el 5 de noviembre\"); RANGO, \"del 1 al 15 de noviembre\". "
+                        + "Si no dijo periodo, usa HOY.",
+                        "HOY", "AYER", "ESTA_SEMANA", "SEMANA_PASADA", "ESTE_MES", "MES_PASADO", "MES", "DIA", "RANGO"),
+                "mes", enteroONulo("Solo si periodo es MES: número del mes (1-12). Nulo si no."),
+                "anio", enteroONulo("Solo si el usuario dijo el año. Nulo si no lo dijo."),
+                "fecha", textoONulo("Solo para DIA o RANGO: fecha (inicial) en formato AAAA-MM-DD. Nulo si no."),
+                "fecha_fin", textoONulo("Solo para RANGO: fecha final en formato AAAA-MM-DD. Nulo si no.")};
+    }
+
+    private static Object[] mas(Object[] a, Object... b) {
+        var todo = new Object[a.length + b.length];
+        System.arraycopy(a, 0, todo, 0, a.length);
+        System.arraycopy(b, 0, todo, a.length, b.length);
+        return todo;
     }
 
     private static Map<String, Object> ordenadas(Object... pares) {
@@ -69,7 +110,73 @@ public final class HerramientasAsistente {
             new Definicion(SALDO,
                     "Muestra cuánto queda del saldo (crédito) del asistente. Úsala si preguntan cuánto "
                             + "saldo, crédito o uso queda. Tú no conoces el saldo: el sistema lo muestra.",
-                    ordenadas())
+                    ordenadas()),
+
+            // ── Ventas y reportes (solo lectura) ──
+            new Definicion(VENTAS,
+                    "Reporte de ventas de un periodo: total, cuentas cobradas, ticket promedio, comida contra "
+                            + "desayuno y comparación con el periodo anterior. Para \"¿cuánto vendimos?\", \"¿cómo nos fue "
+                            + "el mes pasado?\", \"el corte de hoy\". Tú no conoces las cifras: el sistema las muestra.",
+                    ordenadas(periodo())),
+            new Definicion(PLATILLOS_VENDIDOS,
+                    "Lo más (o lo menos) vendido de un periodo, por platillo. Para \"¿qué es lo que más se vende?\", "
+                            + "\"¿qué no se vende?\", \"top 5 de bebidas\".",
+                    ordenadas(mas(periodo(),
+                            "orden", opciones("MAS para lo más vendido, MENOS para lo menos vendido.", "MAS", "MENOS"),
+                            "categoria", textoONulo("Categoría exacta de la lista, si la mencionó. Nulo si no."),
+                            "cuantos", enteroONulo("Cuántos platillos mostrar si lo dijo (\"top 5\" → 5). Nulo si no.")))),
+            new Definicion(VENTAS_PERSONA,
+                    "Ventas por mesera o repartidor en un periodo: cuentas y total de cada uno. Para \"¿quién vendió "
+                            + "más?\", \"¿cuánto vendió Ana esta semana?\".",
+                    ordenadas(mas(periodo(),
+                            "nombre", textoONulo("Nombre de la persona si preguntó por una. Nulo para ver a todos.")))),
+            new Definicion(CANCELADOS,
+                    "Platillos cancelados en un periodo, por persona y el más cancelado.",
+                    ordenadas(periodo())),
+
+            // ── Carta ──
+            new Definicion(ALTA,
+                    "Prepara el alta de un platillo nuevo en la carta para que el usuario la confirme. NO aplica nada. "
+                            + "Si falta la categoría o el precio, pregunta en vez de inventarlos.",
+                    ordenadas(
+                            "nombre", Map.of("type", "string", "description", "Nombre del platillo nuevo, como lo dijo el usuario."),
+                            "categoria", textoONulo("Categoría exacta de la lista. Nulo si no la dijo."),
+                            "precio_comida", numeroONulo("Precio de comida en pesos, si lo dijo. Nulo si no."),
+                            "precio_desayuno", numeroONulo("Precio de desayuno en pesos, si lo dijo. Nulo si no."))),
+            new Definicion(ESTADO,
+                    "Prepara un cambio de estado de un platillo para que el usuario lo confirme. NO aplica nada. "
+                            + "AGOTAR: se acabó por hoy (\"ya no hay pozole\"). DISPONIBLE: ya hay otra vez. "
+                            + "QUITAR: sacarlo de la carta. REACTIVAR: regresar a la carta uno que se quitó.",
+                    ordenadas(
+                            "nombre", Map.of("type", "string", "description", "Platillo, como lo dijo el usuario."),
+                            "accion", opciones("Qué hacer con el platillo.", "AGOTAR", "DISPONIBLE", "QUITAR", "REACTIVAR"))),
+            new Definicion(HISTORIAL,
+                    "Historial de cambios de precio de un platillo: cuándo cambió, de cuánto a cuánto y quién.",
+                    ordenadas("nombre", Map.of("type", "string", "description", "Platillo, como lo dijo el usuario."))),
+
+            // ── Mesas y personal ──
+            new Definicion(MESAS,
+                    "Muestra las mesas: cuáles están abiertas ahora, desde qué hora, quién las atiende y a quién "
+                            + "están asignadas.",
+                    ordenadas(
+                            "filtro", opciones("ABIERTAS solo las que tienen cuenta abierta; TODAS para ver todas.", "ABIERTAS", "TODAS"),
+                            "mesera", textoONulo("Solo las mesas asignadas a esta mesera, si la nombró. Nulo si no."))),
+            new Definicion(ASIGNAR,
+                    "Prepara la asignación de mesas a una mesera para que el usuario la confirme. NO aplica nada.",
+                    ordenadas(
+                            "mesas", listaDeTextos("Números de mesa sueltos tal como los dijo (\"la 3 y la 7\" → [\"3\",\"7\"]). "
+                                    + "Lista vacía si dio un rango."),
+                            "desde", enteroONulo("Si dio un rango (\"de la 1 a la 10\"), la primera. Nulo si no."),
+                            "hasta", enteroONulo("Si dio un rango, la última. Nulo si no."),
+                            "mesera", textoONulo("A quién se asignan, como lo dijo. Nulo solo si pidió dejarlas sin asignar."),
+                            "dejar_sin_asignar", Map.of("type", "boolean",
+                                    "description", "true solo si pidió dejar las mesas sin mesera. Si no, false."))),
+            new Definicion(CUBRIR,
+                    "Prepara que una mesera cubra el turno de otra: todas las mesas de la que falta pasan a la que cubre. "
+                            + "El usuario lo confirma; NO aplica nada.",
+                    ordenadas(
+                            "de", Map.of("type", "string", "description", "La mesera que falta, como la nombró."),
+                            "a", Map.of("type", "string", "description", "La mesera que la cubre, como la nombró.")))
     );
 
     /** Instrucciones del sistema. Las categorías vienen de la base, el resto es fijo. */
@@ -93,10 +200,13 @@ public final class HerramientasAsistente {
                 6. "Comida" casi siempre es el precio de comida (frente a desayuno), no una categoría.
                 7. Si la orden es ambigua y no puedes llenar los parámetros, NO adivines: responde \
                 con una pregunta corta, sin cifras.
-                8. Si piden algo que no puedes hacer con las herramientas (reportes, borrar platillos, \
-                mesas, etc.), dilo en una frase y menciona lo que sí puedes: consultar y cambiar precios, \
-                y decir cuánto saldo le queda al asistente.
-                9. Responde siempre en español.
+                8. Si piden algo que no puedes hacer con las herramientas (inventario, cancelar cuentas, \
+                usuarios o contraseñas), dilo en una frase. Lo que sí puedes: precios, ventas y reportes, \
+                alta/agotar/quitar platillos, historial de precios, mesas y meseras, y el saldo del asistente.
+                9. Para fechas, NUNCA calcules: elige el tipo de periodo (HOY, MES_PASADO…) y el sistema \
+                saca las fechas. Solo escribe una fecha AAAA-MM-DD si el usuario dijo un día concreto; el \
+                mensaje trae la fecha de hoy para saber el año.
+                10. Responde siempre en español.
 
                 El mensaje del usuario puede traer un bloque "Conversación reciente" con lo que pasó \
                 antes; úsalo para entender referencias como "y también al pozole" o "la de pollo".
@@ -105,8 +215,14 @@ public final class HerramientasAsistente {
 
     /** Arma el mensaje del usuario con el contexto reciente en un solo bloque. */
     public static String mensajeConContexto(String texto, List<InterpreteIA.Turno> historial) {
-        if (historial.isEmpty()) return texto;
-        var sb = new StringBuilder("Conversación reciente (lo más viejo primero):\n");
+        return mensajeConContexto(texto, historial, null);
+    }
+
+    /** Con {@code hoy}, el mensaje empieza con la fecha: el modelo la necesita para el año de "el 5 de noviembre". */
+    public static String mensajeConContexto(String texto, List<InterpreteIA.Turno> historial, java.time.LocalDate hoy) {
+        String fecha = hoy == null ? "" : "Hoy es " + Periodo.nombreDia(hoy) + " de " + hoy.getYear() + " (" + hoy + ").\n";
+        if (historial.isEmpty()) return fecha.isEmpty() ? texto : fecha + "\nOrden actual: " + texto;
+        var sb = new StringBuilder(fecha).append("Conversación reciente (lo más viejo primero):\n");
         for (var t : historial) {
             sb.append("- El usuario dijo: \"").append(t.usuario()).append("\" → ").append(t.resultado()).append('\n');
         }

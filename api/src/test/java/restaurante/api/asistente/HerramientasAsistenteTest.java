@@ -32,10 +32,25 @@ class HerramientasAsistenteTest {
         }
     }
 
-    @Test @DisplayName("lista cerrada de herramientas: ninguna escribe en la base")
+    @Test @DisplayName("lista cerrada de herramientas: cada una solo consulta o propone; ninguna escribe en la base")
     void listaCerrada() {
-        assertEquals(List.of("consultar_precios", "proponer_cambio_precios", "consultar_saldo"),
-                HerramientasAsistente.TODAS.stream().map(HerramientasAsistente.Definicion::nombre).toList());
+        var nombres = HerramientasAsistente.TODAS.stream().map(HerramientasAsistente.Definicion::nombre).toList();
+        assertEquals(List.of("consultar_precios", "proponer_cambio_precios", "consultar_saldo",
+                "consultar_ventas", "consultar_platillos_vendidos", "consultar_ventas_por_persona", "consultar_platillos_cancelados",
+                "proponer_alta_platillo", "proponer_estado_platillo", "consultar_historial_precios",
+                "consultar_mesas", "proponer_asignar_mesas", "proponer_cubrir_turno"), nombres);
+        // Lo que escribe pasa por Confirmar, que no es una herramienta: el modelo no puede aplicar nada.
+        nombres.forEach(n -> assertTrue(n.startsWith("consultar_") || n.startsWith("proponer_"), n));
+    }
+
+    @Test @DisplayName("los reportes piden el TIPO de periodo, no fechas calculadas por el modelo")
+    void periodoSinCalculos() {
+        for (var d : HerramientasAsistente.TODAS) {
+            if (!d.propiedades().containsKey("periodo")) continue;
+            @SuppressWarnings("unchecked")
+            var valores = (List<String>) ((java.util.Map<String, Object>) d.propiedades().get("periodo")).get("enum");
+            assertTrue(valores.containsAll(List.of("HOY", "MES_PASADO", "MES", "DIA", "RANGO")), d.nombre());
+        }
     }
 
     @Test @DisplayName("las instrucciones llevan las categorías reales de la carta")
@@ -51,5 +66,12 @@ class HerramientasAsistenteTest {
                 List.of(new InterpreteIA.Turno("ponle 100 a la mila", "[el sistema preguntó cuál: Milanesa de res, Milanesa de pollo]")));
         assertTrue(conHistorial.contains("ponle 100 a la mila"));
         assertTrue(conHistorial.endsWith("Orden actual: la de pollo"));
+    }
+
+    @Test @DisplayName("el mensaje lleva la fecha de hoy, para que \"el 5 de noviembre\" tenga año")
+    void fechaDeHoy() {
+        var m = HerramientasAsistente.mensajeConContexto("¿cuánto vendimos el 5?", List.of(), java.time.LocalDate.of(2026, 12, 12));
+        assertTrue(m.startsWith("Hoy es sábado 12 de diciembre de 2026 (2026-12-12)."), m);
+        assertTrue(m.endsWith("Orden actual: ¿cuánto vendimos el 5?"));
     }
 }

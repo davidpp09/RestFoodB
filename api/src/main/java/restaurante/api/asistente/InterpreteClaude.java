@@ -49,7 +49,7 @@ public class InterpreteClaude implements InterpreteIA {
                 .system(HerramientasAsistente.instrucciones(categorias))
                 // Esfuerzo bajo: la tarea es traducir una frase corta, no razonar a fondo.
                 .outputConfig(OutputConfig.builder().effort(OutputConfig.Effort.LOW).build())
-                .addUserMessage(HerramientasAsistente.mensajeConContexto(texto, historial));
+                .addUserMessage(HerramientasAsistente.mensajeConContexto(texto, historial, java.time.LocalDate.now()));
         herramientas.forEach(t -> params.addTool(ToolUnion.ofTool(t)));
 
         Message respuesta = cliente.messages().create(params.build());

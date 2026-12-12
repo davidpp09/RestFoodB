@@ -89,6 +89,67 @@ class InterpreteClaudeEnVivoTest {
         assertEquals(HerramientasAsistente.SALDO, r.acciones().get(0).herramienta());
     }
 
+    // ── Funciones nuevas: el modelo elige la herramienta y el TIPO de periodo, sin calcular fechas ──
+
+    static Accion unica(Interpretacion r, String herramienta) {
+        assertEquals(1, r.acciones().size(), r.acciones().toString());
+        var a = r.acciones().get(0);
+        assertEquals(herramienta, a.herramienta());
+        return a;
+    }
+
+    @Test @Order(8) void ventasMesPasado() {
+        var a = unica(pide("¿cuánto vendimos el mes pasado?"), HerramientasAsistente.VENTAS);
+        assertEquals("MES_PASADO", a.parametros().get("periodo"));
+        assertNull(a.parametros().get("fecha"), "no debe calcular fechas");
+    }
+
+    @Test @Order(9) void ventasDeUnMes() {
+        var a = unica(pide("¿cómo nos fue en octubre?"), HerramientasAsistente.VENTAS);
+        assertEquals("MES", a.parametros().get("periodo"));
+        assertEquals(10, ((Number) a.parametros().get("mes")).intValue());
+    }
+
+    @Test @Order(10) void menosVendido() {
+        var a = unica(pide("¿qué es lo que menos se vende de bebidas este mes?"), HerramientasAsistente.PLATILLOS_VENDIDOS);
+        assertEquals("MENOS", a.parametros().get("orden"));
+        assertEquals("Bebidas", a.parametros().get("categoria"));
+        assertEquals("ESTE_MES", a.parametros().get("periodo"));
+    }
+
+    @Test @Order(11) void quienVendioMas() {
+        var a = unica(pide("¿quién vendió más ayer?"), HerramientasAsistente.VENTAS_PERSONA);
+        assertEquals("AYER", a.parametros().get("periodo"));
+    }
+
+    @Test @Order(12) void agotado() {
+        var a = unica(pide("ya se acabó el pozole, ya no hay"), HerramientasAsistente.ESTADO);
+        assertEquals("AGOTAR", a.parametros().get("accion"));
+    }
+
+    @Test @Order(13) void altaDePlatillo() {
+        var a = unica(pide("da de alta unos tamales de rajas en desayunos a 35 pesos"), HerramientasAsistente.ALTA);
+        assertEquals("Desayunos", a.parametros().get("categoria"));
+    }
+
+    @Test @Order(14) void asignarRango() {
+        var a = unica(pide("pásale las mesas de la 1 a la 5 a Rosa"), HerramientasAsistente.ASIGNAR);
+        assertEquals(1, ((Number) a.parametros().get("desde")).intValue());
+        assertEquals(5, ((Number) a.parametros().get("hasta")).intValue());
+        assertEquals(Boolean.FALSE, a.parametros().get("dejar_sin_asignar"));
+    }
+
+    @Test @Order(15) void cubrirTurno() {
+        var a = unica(pide("hoy no vino Carmen, que Rosa la cubra"), HerramientasAsistente.CUBRIR);
+        assertTrue(String.valueOf(a.parametros().get("de")).toLowerCase().contains("carmen"));
+        assertTrue(String.valueOf(a.parametros().get("a")).toLowerCase().contains("rosa"));
+    }
+
+    @Test @Order(16) void mesasAbiertas() {
+        var a = unica(pide("¿qué mesas están abiertas ahorita?"), HerramientasAsistente.MESAS);
+        assertEquals("ABIERTAS", a.parametros().get("filtro"));
+    }
+
     @Test @Order(6) void ambiguaPreguntaSinCifras() {
         var r = pide("súbele a los tacos");
         // Sin monto no hay cambio posible: debe preguntar, no inventar un número.

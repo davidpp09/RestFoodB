@@ -23,13 +23,15 @@ import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
+import static restaurante.api.asistente.Parametros.*;
+
 /**
  * Orquesta el asistente: pide al modelo que interprete la frase, valida lo que
  * devolvió, y convierte cada acción en una tarjeta calculada por código.
  *
- * Nada se escribe en la carta desde {@link #mensaje}: solo se preparan
- * propuestas. Lo único que cambia precios es {@link #confirmar}, que no pasa
- * por la IA.
+ * Nada se escribe desde {@link #mensaje}: se consultan reportes o se preparan
+ * propuestas. Lo único que cambia algo (precios, carta, mesas) es
+ * {@link #confirmar}, que no pasa por la IA.
  */
 @Service
 public class AsistenteService {
@@ -49,6 +51,9 @@ public class AsistenteService {
     @Autowired private MemoriaConversacion memoria;
     @Autowired private ObjectMapper json;
     @Autowired private SaldoAsistente saldo;
+    @Autowired private ReportesAsistente reportes;
+    @Autowired private CartaAsistente cartaAsistente;
+    @Autowired private MesasAsistente mesas;
 
     @Value("${asistente.limite-diario:150}")
     private int limiteDiario;
@@ -82,7 +87,7 @@ public class AsistenteService {
         }
         for (int i = 0; i < acciones.size(); i++) {
             if (i == MAX_ACCIONES) {
-                tarjetas.add(Tarjeta.error("Solo hago " + MAX_ACCIONES + " cambios por orden; los demás no se prepararon."));
+                tarjetas.add(Tarjeta.error("Solo hago " + MAX_ACCIONES + " cosas por orden; las demás no se hicieron. Pídemelas aparte."));
                 break;
             }
             try {
@@ -119,6 +124,16 @@ public class AsistenteService {
             case HerramientasAsistente.CONSULTAR -> consultar(p, carta);
             case HerramientasAsistente.PROPONER -> proponer(p, carta, usuario);
             case HerramientasAsistente.SALDO -> Tarjeta.saldo(saldo.saldo());
+            case HerramientasAsistente.VENTAS -> reportes.ventas(p);
+            case HerramientasAsistente.PLATILLOS_VENDIDOS -> reportes.platillos(p, carta.platillos(), carta.categorias());
+            case HerramientasAsistente.VENTAS_PERSONA -> reportes.personas(p);
+            case HerramientasAsistente.CANCELADOS -> reportes.cancelados(p);
+            case HerramientasAsistente.ALTA -> cartaAsistente.alta(p, usuario);
+            case HerramientasAsistente.ESTADO -> cartaAsistente.estado(p, usuario);
+            case HerramientasAsistente.HISTORIAL -> cartaAsistente.historial(p, carta.platillos());
+            case HerramientasAsistente.MESAS -> mesas.consultar(p);
+            case HerramientasAsistente.ASIGNAR -> mesas.asignar(p, usuario);
+            case HerramientasAsistente.CUBRIR -> mesas.cubrir(p, usuario);
             default -> throw new ValidacionException("El asistente pidió una acción desconocida: " + accion.herramienta());
         };
     }
@@ -189,26 +204,42 @@ public class AsistenteService {
     }
 
     private Propuesta guardar(Usuario usuario, String titulo, CampoPrecio campo, Plan plan) {
-        var propuesta = new Propuesta(propuestas.nuevoId(), usuario.getId_usuarios(), java.time.Instant.now(),
-                titulo, campo, plan.lineas(), plan.avisos());
-        propuestas.guardar(propuesta);
-        return propuesta;
+        return propuestas.crear(usuario.getId_usuarios(), titulo, new Cambio.Precios(campo, plan.lineas()), plan.avisos());
     }
 
     // ───────────────────────── confirmar / cancelar ─────────────────────────
 
     /**
-     * Aplica una propuesta. No llama a la IA. Bloquea los platillos en orden de id
-     * (igual que los grupos de precio, para no trabarse entre sí) y, si alguno cambió
-     * de precio desde la vista previa, no aplica NADA: la transacción se revierte.
+     * Aplica una propuesta. No llama a la IA. Cada tipo de cambio revisa primero
+     * que nada haya cambiado desde la vista previa; si algo cambió, lanza
+     * ValidacionException y la transacción completa se revierte: no se aplica NADA.
      */
     @Transactional
     public Tarjeta confirmar(String id, Usuario usuario) {
         var propuesta = propuestas.tomar(id, usuario.getId_usuarios()).orElseThrow(() -> new ValidacionException(
                 "Esa propuesta ya no existe: caducó (duran " + PropuestasPendientes.VIGENCIA.toMinutes()
                         + " minutos), ya se confirmó o se canceló. Pídela de nuevo."));
-        var campo = propuesta.campo();
-        for (var linea : propuesta.lineas()) {
+        var cambio = propuesta.cambio();
+        String mensaje;
+        if (cambio instanceof Cambio.Precios precios) mensaje = aplicarPrecios(propuesta, precios, usuario);
+        else if (cambio instanceof Cambio.AltaPlatillo alta) mensaje = cartaAsistente.aplicar(alta, usuario);
+        else if (cambio instanceof Cambio.EstadoPlatillo estado) mensaje = cartaAsistente.aplicar(estado);
+        else if (cambio instanceof Cambio.AsignarMesas asignar) mensaje = mesas.aplicar(asignar);
+        else if (cambio instanceof Cambio.CubrirTurno cubrir) mensaje = mesas.aplicar(cubrir);
+        else throw new IllegalStateException("Cambio sin aplicar: " + cambio);
+        bitacora.save(new BitacoraAsistente(usuario, BitacoraAsistente.Tipo.CONFIRMACION, propuesta.id(),
+                aJson(cambio), mensaje, null, null));
+        memoria.agregar(usuario.getId_usuarios(), "(confirmó la propuesta)", "[se aplicó: " + propuesta.titulo() + "]");
+        return Tarjeta.hecho(mensaje);
+    }
+
+    /**
+     * Bloquea los platillos en orden de id (igual que los grupos de precio, para
+     * no trabarse entre sí) y compara cada precio con el de la vista previa.
+     */
+    private String aplicarPrecios(Propuesta propuesta, Cambio.Precios cambio, Usuario usuario) {
+        var campo = cambio.campo();
+        for (var linea : cambio.lineas()) {
             var producto = productos.buscarParaEditar(linea.idProducto())
                     .orElseThrow(() -> new ValidacionException(linea.nombre() + " ya no existe. No se aplicó nada."));
             if (Boolean.TRUE.equals(producto.getEliminado())) {
@@ -225,12 +256,8 @@ public class AsistenteService {
                     campo == CampoPrecio.DESAYUNO ? linea.nuevo() : null, null, null), null);
             historial.registrar(producto, campo, actual, usuario, "ASISTENTE");
         }
-        int n = propuesta.lineas().size();
-        String mensaje = (n == 1 ? "Se actualizó 1 precio" : "Se actualizaron " + n + " precios") + ": " + propuesta.titulo() + ".";
-        bitacora.save(new BitacoraAsistente(usuario, BitacoraAsistente.Tipo.CONFIRMACION, propuesta.id(),
-                aJson(propuesta.lineas()), mensaje, null, null));
-        memoria.agregar(usuario.getId_usuarios(), "(confirmó la propuesta)", "[se aplicó: " + propuesta.titulo() + "]");
-        return Tarjeta.hecho(mensaje);
+        int n = cambio.lineas().size();
+        return (n == 1 ? "Se actualizó 1 precio" : "Se actualizaron " + n + " precios") + ": " + propuesta.titulo() + ".";
     }
 
     public void cancelar(String id, Usuario usuario) {
@@ -255,11 +282,13 @@ public class AsistenteService {
     /** Resumen de lo que pasó, escrito por el código, para la memoria y la bitácora. */
     static String resumir(Tarjeta t) {
         return switch (t.tipo()) {
-            case PROPUESTA -> "[el sistema preparó la propuesta \"" + t.titulo() + "\" (" + nombres(t.lineas().stream()
-                    .map(PlanificadorPrecios.Linea::nombre).toList()) + "), esperando confirmación]";
+            case PROPUESTA -> "[el sistema preparó la propuesta \"" + t.titulo() + "\"" + (t.lineas() == null ? ""
+                    : " (" + nombres(t.lineas().stream().map(PlanificadorPrecios.Linea::nombre).toList()) + ")")
+                    + ", esperando confirmación]";
             case ELEGIR -> "[el sistema preguntó cuál: " + nombres(t.opciones().stream().map(Tarjeta.Opcion::etiqueta).toList()) + "]";
             case CONSULTA -> "[el sistema mostró " + t.platillos().size() + " platillos: "
                     + nombres(t.platillos().stream().map(Tarjeta.PlatilloPrecio::nombre).toList()) + "]";
+            case REPORTE -> "[el sistema mostró el reporte \"" + t.titulo() + "\"]";
             case SALDO -> "[el sistema mostró el saldo del asistente]";
             case TEXTO -> "[respuesta: " + t.mensaje() + "]";
             case ERROR -> "[no se pudo: " + t.mensaje() + "]";
@@ -273,35 +302,6 @@ public class AsistenteService {
 
     private String aJson(Object valor) {
         try { return json.writeValueAsString(valor); } catch (JsonProcessingException e) { return String.valueOf(valor); }
-    }
-
-    // ───────────────────────── validación de parámetros ─────────────────────────
-    // El esquema estricto ya obliga los tipos; esto es la segunda barrera.
-
-    private static String texto(Map<String, Object> p, String clave) {
-        Object v = p.get(clave);
-        if (v == null) return null;
-        if (!(v instanceof String s)) throw invalido(clave);
-        return s.isBlank() ? null : s.trim();
-    }
-
-    private static BigDecimal numero(Map<String, Object> p, String clave) {
-        Object v = p.get(clave);
-        if (v == null) return null;
-        if (!(v instanceof Number n)) throw invalido(clave);
-        var valor = new BigDecimal(n.toString());
-        if (valor.signum() < 0) throw invalido(clave);
-        return valor;
-    }
-
-    private static String opcion(Map<String, Object> p, String clave, String... validas) {
-        Object v = p.get(clave);
-        if (v instanceof String s && Arrays.asList(validas).contains(s)) return s;
-        throw invalido(clave);
-    }
-
-    private static ValidacionException invalido(String clave) {
-        return new ValidacionException("El asistente mandó un dato inválido (" + clave + "). Intenta decirlo de otra forma.");
     }
 
     // ───────────────────────── textos ─────────────────────────
