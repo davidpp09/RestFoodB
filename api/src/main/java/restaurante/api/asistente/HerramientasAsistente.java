@@ -39,9 +39,15 @@ public final class HerramientasAsistente {
         public Definicion(String nombre, String descripcion, Map<String, Object> propiedades) {
             this(nombre, descripcion, propiedades, false);
         }
+
+        /** Estrictas solo las que proponen cambios (ver InterpreteClaude.aTool). */
+        public boolean estricta() { return nombre.startsWith("proponer_"); }
     }
 
     /** Las que se le ofrecen al modelo según el rol de quien pregunta. */
+    /** Límite de la API: parámetros que admiten null, sumando TODOS los esquemas estrictos. */
+    static final int MAX_NULABLES_ESTRICTOS = 16;
+
     public static List<Definicion> para(boolean dev) {
         return TODAS.stream().filter(d -> dev || !d.soloDev()).toList();
     }

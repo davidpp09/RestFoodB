@@ -16,11 +16,12 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class HerramientasAsistenteTest {
 
-    @Test @DisplayName("cada herramienta va en modo estricto: todos los campos requeridos y ninguno extra")
-    void esquemasEstrictos() throws Exception {
+    @Test @DisplayName("las que proponen van en modo estricto (todo requerido); las consultas omiten los opcionales; nadie acepta campos extra")
+    void esquemas() throws Exception {
         for (var definicion : HerramientasAsistente.TODAS) {
             JsonNode tool = ObjectMappers.jsonMapper().valueToTree(InterpreteClaude.aTool(definicion));
-            assertTrue(tool.get("strict").asBoolean(), definicion.nombre());
+            boolean propone = definicion.nombre().startsWith("proponer_");
+            assertEquals(propone, tool.get("strict").asBoolean(), definicion.nombre());
             var esquema = tool.get("input_schema");
             assertEquals("object", esquema.get("type").asText());
             assertFalse(esquema.get("additionalProperties").asBoolean(), definicion.nombre());
@@ -28,8 +29,28 @@ class HerramientasAsistenteTest {
             esquema.get("properties").fieldNames().forEachRemaining(propiedades::add);
             var requeridos = new ArrayList<String>();
             esquema.get("required").forEach(n -> requeridos.add(n.asText()));
-            assertEquals(propiedades, requeridos, "en modo estricto todo campo es requerido (los opcionales admiten null)");
+            if (propone) {
+                assertEquals(propiedades, requeridos, "en modo estricto todo campo es requerido (los opcionales admiten null)");
+            } else {
+                esquema.get("properties").forEach(campo -> {
+                    assertFalse(campo.get("type").isArray(), definicion.nombre() + ": una consulta no lleva tipos con null");
+                    assertFalse(campo.get("description").asText().contains("Nulo"), definicion.nombre() + ": " + campo);
+                });
+            }
         }
+    }
+
+    @Test @DisplayName("la API acepta como máximo 16 parámetros con null entre todas las herramientas estrictas")
+    void limiteDeNulables() throws Exception {
+        int nulables = 0;
+        for (var definicion : HerramientasAsistente.para(true)) {
+            JsonNode tool = ObjectMappers.jsonMapper().valueToTree(InterpreteClaude.aTool(definicion));
+            if (!tool.get("strict").asBoolean()) continue;
+            for (var campo : tool.get("input_schema").get("properties")) {
+                if (campo.get("type").isArray() || campo.has("anyOf")) nulables++;
+            }
+        }
+        assertTrue(nulables <= HerramientasAsistente.MAX_NULABLES_ESTRICTOS, "hay " + nulables + " parámetros con null en modo estricto");
     }
 
     @Test @DisplayName("lista cerrada de herramientas: cada una solo consulta o propone; ninguna escribe en la base")

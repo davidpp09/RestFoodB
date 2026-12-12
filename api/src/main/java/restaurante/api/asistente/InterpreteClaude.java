@@ -28,16 +28,39 @@ public class InterpreteClaude implements InterpreteIA {
         this.herramientasSinDev = HerramientasAsistente.para(false).stream().map(InterpreteClaude::aTool).toList();
     }
 
+    /**
+     * Solo las herramientas que PROPONEN cambios van en modo estricto: la API
+     * acepta como máximo 16 parámetros que admiten null entre todos los esquemas
+     * estrictos, y con los reportes ya pasábamos de 40. En las consultas los
+     * opcionales simplemente se omiten (sin "null" en el tipo). De todos modos el
+     * backend valida cada valor que llega (ver Parametros), sea estricta o no.
+     */
     static Tool aTool(HerramientasAsistente.Definicion d) {
+        boolean estricta = d.estricta();
         var propiedades = Tool.InputSchema.Properties.builder();
-        d.propiedades().forEach((nombre, esquema) -> propiedades.putAdditionalProperty(nombre, JsonValue.from(esquema)));
+        var requeridos = new java.util.ArrayList<String>();
+        d.propiedades().forEach((nombre, esquema) -> {
+            @SuppressWarnings("unchecked")
+            var campo = (Map<String, Object>) esquema;
+            boolean opcional = campo.get("type") instanceof List<?> tipos && tipos.contains("null");
+            if (!estricta && opcional) {
+                var sinNulo = new java.util.LinkedHashMap<>(campo);
+                sinNulo.put("type", ((List<?>) campo.get("type")).stream().filter(t -> !"null".equals(t)).findFirst().orElseThrow());
+                sinNulo.put("description", ((String) campo.get("description")).replace(" Nulo si no lo mencionó.", " Omítelo si no lo mencionó.")
+                        .replaceAll(" Nulo[^.]*\\.", " Omítelo si no aplica."));
+                propiedades.putAdditionalProperty(nombre, JsonValue.from(sinNulo));
+            } else {
+                propiedades.putAdditionalProperty(nombre, JsonValue.from(campo));
+                requeridos.add(nombre);
+            }
+        });
         return Tool.builder()
                 .name(d.nombre())
                 .description(d.descripcion())
-                .strict(true)
+                .strict(estricta)
                 .inputSchema(Tool.InputSchema.builder()
                         .properties(propiedades.build())
-                        .required(List.copyOf(d.propiedades().keySet()))
+                        .required(requeridos)
                         .putAdditionalProperty("additionalProperties", JsonValue.from(false))
                         .build())
                 .build();
