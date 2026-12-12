@@ -29,8 +29,26 @@ public final class HerramientasAsistente {
     public static final String MESAS = "consultar_mesas";
     public static final String ASIGNAR = "proponer_asignar_mesas";
     public static final String CUBRIR = "proponer_cubrir_turno";
+    public static final String COMO_VAMOS = "consultar_como_vamos_hoy";
+    public static final String HORAS_PICO = "consultar_horas_pico";
+    public static final String OLVIDADAS = "consultar_mesas_olvidadas";
+    public static final String SALUD = "consultar_salud_sistema";
 
-    public record Definicion(String nombre, String descripcion, Map<String, Object> propiedades) {}
+    /** {@code soloDev}: la herramienta ni siquiera se le ofrece al modelo si quien pregunta no es DEV. */
+    public record Definicion(String nombre, String descripcion, Map<String, Object> propiedades, boolean soloDev) {
+        public Definicion(String nombre, String descripcion, Map<String, Object> propiedades) {
+            this(nombre, descripcion, propiedades, false);
+        }
+    }
+
+    /** Las que se le ofrecen al modelo según el rol de quien pregunta. */
+    public static List<Definicion> para(boolean dev) {
+        return TODAS.stream().filter(d -> dev || !d.soloDev()).toList();
+    }
+
+    public static boolean esSoloDev(String nombre) {
+        return TODAS.stream().anyMatch(d -> d.nombre().equals(nombre) && d.soloDev());
+    }
 
     private static Map<String, Object> textoONulo(String descripcion) {
         return Map.of("type", List.of("string", "null"), "description", descripcion);
@@ -190,7 +208,31 @@ public final class HerramientasAsistente {
                             + "El usuario lo confirma; NO aplica nada.",
                     ordenadas(
                             "de", Map.of("type", "string", "description", "La mesera que falta, como la nombró."),
-                            "a", Map.of("type", "string", "description", "La mesera que la cubre, como la nombró.")))
+                            "a", Map.of("type", "string", "description", "La mesera que la cubre, como la nombró."))),
+
+            // ── El día a día ──
+            new Definicion(COMO_VAMOS,
+                    "Cómo va el día de hoy hasta este momento: lo vendido contra el mismo día de la semana pasada a "
+                            + "la misma hora, cuentas cobradas y cuentas abiertas por cobrar. Para \"¿cómo vamos?\", "
+                            + "\"¿cómo va el día?\", \"¿cuánto llevamos?\".",
+                    ordenadas()),
+            new Definicion(HORAS_PICO,
+                    "A qué hora o qué día de la semana se vende más y menos (promedio por día). Para \"¿a qué hora "
+                            + "se llena?\", \"¿cuál es el día más flojo?\". Si no dijo periodo, usa ULTIMOS_DIAS con 28.",
+                    ordenadas(mas(periodo(),
+                            "por", opciones("HORA para horas del día, DIA_SEMANA para días de la semana.", "HORA", "DIA_SEMANA"),
+                            "servicio", servicio()))),
+            new Definicion(OLVIDADAS,
+                    "Cuentas que llevan mucho tiempo abiertas (por defecto más de 2 horas), incluidas las que se "
+                            + "quedaron abiertas de días anteriores, y cuánto llevan sin pedir nada.",
+                    ordenadas("minutos", enteroONulo("Si dijo un tiempo (\"más de una hora\" → 60). Nulo para 2 horas."))),
+
+            // ── Solo para el DEV ──
+            new Definicion(SALUD,
+                    "Salud del sistema: versión desplegada, base de datos, último backup, chequeo automático, disco, "
+                            + "impresoras, errores recientes y pantallas conectadas. Para \"¿está todo bien?\", "
+                            + "\"¿cómo está el servidor?\", \"¿se hizo el backup?\".",
+                    ordenadas(), true)
     );
 
     /** Instrucciones del sistema. Las categorías vienen de la base, el resto es fijo. */

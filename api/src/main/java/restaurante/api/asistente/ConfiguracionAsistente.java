@@ -20,7 +20,7 @@ public class ConfiguracionAsistente {
     InterpreteIA interpreteIA(@Value("${ANTHROPIC_API_KEY:}") String llave,
                               @Value("${asistente.modelo:claude-haiku-5-5}") String modelo) {
         if (llave.isBlank()) {
-            return (texto, historial, categorias) -> {
+            return (texto, historial, categorias, dev) -> {
                 throw new ValidacionException("El asistente no está configurado: falta ANTHROPIC_API_KEY en el servidor");
             };
         }

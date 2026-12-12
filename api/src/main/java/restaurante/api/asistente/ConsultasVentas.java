@@ -33,12 +33,17 @@ public class ConsultasVentas {
     private static LocalDateTime fin(Periodo p) { return p.hasta().atTime(LocalTime.MAX); }
 
     public Resumen resumen(Periodo p) {
+        return resumenEntre(inicio(p), fin(p));
+    }
+
+    /** Igual que {@link #resumen}, pero entre dos momentos: "hoy hasta ahorita". */
+    public Resumen resumenEntre(LocalDateTime desde, LocalDateTime hasta) {
         List<Object[]> filas = em.createQuery("""
                 SELECT o.servicio, COUNT(o), COALESCE(SUM(o.total), 0)
                 FROM orden o
                 WHERE o.estatus = :pagada AND o.fechaCierre BETWEEN :inicio AND :fin
                 GROUP BY o.servicio""", Object[].class)
-                .setParameter("pagada", Estatus.PAGADA).setParameter("inicio", inicio(p)).setParameter("fin", fin(p))
+                .setParameter("pagada", Estatus.PAGADA).setParameter("inicio", desde).setParameter("fin", hasta)
                 .getResultList();
         long ordenes = 0;
         BigDecimal desayuno = BigDecimal.ZERO, comida = BigDecimal.ZERO;
@@ -52,10 +57,25 @@ public class ConsultasVentas {
         List<LocalDateTime> cierres = em.createQuery("""
                 SELECT o.fechaCierre FROM orden o
                 WHERE o.estatus = :pagada AND o.fechaCierre BETWEEN :inicio AND :fin""", LocalDateTime.class)
-                .setParameter("pagada", Estatus.PAGADA).setParameter("inicio", inicio(p)).setParameter("fin", fin(p))
+                .setParameter("pagada", Estatus.PAGADA).setParameter("inicio", desde).setParameter("fin", hasta)
                 .getResultList();
         long dias = cierres.stream().map(LocalDateTime::toLocalDate).distinct().count();
         return new Resumen(ordenes, desayuno.add(comida), desayuno, comida, dias);
+    }
+
+    /** Una cuenta cobrada: cuándo se abrió (la hora en que llegó la gente) y cuánto pagó. */
+    public record Cuenta(LocalDateTime abierta, BigDecimal total) {}
+
+    public List<Cuenta> cuentas(Periodo p, Servicio servicio) {
+        return em.createQuery("""
+                SELECT o.fecha_apertura, o.total FROM orden o
+                WHERE o.estatus = :pagada AND o.fechaCierre BETWEEN :inicio AND :fin
+                  AND (:servicio IS NULL OR o.servicio = :servicio)""", Object[].class)
+                .setParameter("pagada", Estatus.PAGADA).setParameter("inicio", inicio(p)).setParameter("fin", fin(p))
+                .setParameter("servicio", servicio)
+                .getResultList().stream()
+                .map(f -> new Cuenta((LocalDateTime) f[0], f[1] == null ? BigDecimal.ZERO : (BigDecimal) f[1]))
+                .toList();
     }
 
     /** {@code servicio} null = los dos turnos. */

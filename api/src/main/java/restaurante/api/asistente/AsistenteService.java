@@ -41,6 +41,7 @@ public class AsistenteService {
     static final int MAX_OPCIONES = 6;
     static final int MAX_PLATILLOS_CONSULTA = 60;
 
+    @Autowired private SaludSistema salud;
     @Autowired private InterpreteIA interprete;
     @Autowired private ProductoRepository productos;
     @Autowired private CategoriaRepository categorias;
@@ -70,7 +71,7 @@ public class AsistenteService {
         var carta = leerCarta();
         Interpretacion interpretacion;
         try {
-            interpretacion = interprete.interpretar(texto, memoria.turnos(usuario.getId_usuarios()), carta.categorias());
+            interpretacion = interprete.interpretar(texto, memoria.turnos(usuario.getId_usuarios()), carta.categorias(), esDev(usuario));
         } catch (ValidacionException e) {
             return registrar(usuario, texto, null, List.of(Tarjeta.error(e.getMessage())));
         } catch (RuntimeException e) {
@@ -118,8 +119,16 @@ public class AsistenteService {
         return new Carta(platillos, listaGrupos, nombresCategorias);
     }
 
+    static boolean esDev(Usuario usuario) {
+        return usuario.getRol() == restaurante.api.usuario.Roles.DEV;
+    }
+
     private Tarjeta ejecutar(Accion accion, Carta carta, Usuario usuario) {
         var p = accion.parametros();
+        // Segunda barrera: al ADMIN ni se le ofrecen, pero si el modelo la pidiera igual, aquí se corta.
+        if (HerramientasAsistente.esSoloDev(accion.herramienta()) && !esDev(usuario)) {
+            throw new ValidacionException("Esa consulta es solo para el desarrollador.");
+        }
         return switch (accion.herramienta()) {
             case HerramientasAsistente.CONSULTAR -> consultar(p, carta);
             case HerramientasAsistente.PROPONER -> proponer(p, carta, usuario);
@@ -134,6 +143,10 @@ public class AsistenteService {
             case HerramientasAsistente.MESAS -> mesas.consultar(p);
             case HerramientasAsistente.ASIGNAR -> mesas.asignar(p, usuario);
             case HerramientasAsistente.CUBRIR -> mesas.cubrir(p, usuario);
+            case HerramientasAsistente.COMO_VAMOS -> reportes.comoVamos();
+            case HerramientasAsistente.HORAS_PICO -> reportes.horasPico(p);
+            case HerramientasAsistente.OLVIDADAS -> mesas.olvidadas(p);
+            case HerramientasAsistente.SALUD -> salud.tarjeta();
             default -> throw new ValidacionException("El asistente pidió una acción desconocida: " + accion.herramienta());
         };
     }

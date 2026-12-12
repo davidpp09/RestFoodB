@@ -14,6 +14,7 @@ import java.text.NumberFormat;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -31,9 +32,12 @@ public class ReportesAsistente {
 
     @Autowired private ConsultasVentas ventas;
     @Autowired private OrdenService ordenes;
+    @Autowired private ConsultasOperacion operacion;
     @Autowired(required = false) private Clock reloj;
 
-    LocalDate hoy() { return reloj == null ? LocalDate.now() : LocalDate.now(reloj); }
+    LocalDate hoy() { return ahora().toLocalDate(); }
+
+    LocalDateTime ahora() { return reloj == null ? LocalDateTime.now() : LocalDateTime.now(reloj); }
 
     // ───────────────────────── periodo ─────────────────────────
 
@@ -179,6 +183,107 @@ public class ReportesAsistente {
         String voz = titulo + ": " + total + ". El más cancelado, " + masCancelado.getKey() + ".";
         return Tarjeta.reporte(titulo, null, voz, cifras, new Tarjeta.Tabla(List.of("Persona", "Cancelados"), filas));
     }
+
+    // ───────────────────────── cómo vamos hoy ─────────────────────────
+
+    /**
+     * Lo vendido hoy hasta este momento contra el mismo día de la semana pasada
+     * HASTA LA MISMA HORA (comparar contra el día completo haría parecer que
+     * siempre vamos mal), más lo que está abierto por cobrar.
+     */
+    Tarjeta comoVamos() {
+        var ahora = ahora();
+        var hoy = ahora.toLocalDate();
+        var semanaPasada = ahora.minusWeeks(1);
+        var actual = ventas.resumenEntre(hoy.atStartOfDay(), ahora);
+        var aEstaHora = ventas.resumenEntre(semanaPasada.toLocalDate().atStartOfDay(), semanaPasada);
+        var diaCompleto = ventas.resumen(Periodo.dia(semanaPasada.toLocalDate(), ""));
+        var abiertas = operacion.cuentasAbiertas();
+        long mesas = abiertas.stream().filter(c -> c.mesa() != null).count();
+        long llevar = abiertas.size() - mesas;
+        var porCobrar = abiertas.stream().map(ConsultasOperacion.CuentaAbierta::total).reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        String elPasado = "el " + Periodo.nombreDia(semanaPasada.toLocalDate()).split(" ")[0] + " pasado";
+        String titulo = "Cómo vamos hoy, " + ahora.format(java.time.format.DateTimeFormatter.ofPattern("H:mm"));
+        var cifras = new ArrayList<Tarjeta.Cifra>();
+        String comparacion = cambio(actual.total(), aEstaHora.total(), elPasado + " a esta hora");
+        cifras.add(new Tarjeta.Cifra("Vendido hasta ahora", dinero(actual.total()), comparacion));
+        cifras.add(new Tarjeta.Cifra("Cuentas cobradas", cantidad(actual.ordenes()),
+                actual.ordenes() == 0 ? null : "Ticket promedio " + dinero(actual.total().divide(BigDecimal.valueOf(actual.ordenes()), 2, RoundingMode.HALF_UP))));
+        cifras.add(new Tarjeta.Cifra("Abiertas ahora",
+                mesas + (mesas == 1 ? " mesa" : " mesas") + (llevar > 0 ? " · " + llevar + " para llevar" : ""),
+                abiertas.isEmpty() ? null : dinero(porCobrar) + " por cobrar"));
+        if (diaCompleto.ordenes() > 0) {
+            cifras.add(new Tarjeta.Cifra(capitalizar(elPasado) + " cerró con", dinero(diaCompleto.total()), null));
+        }
+        String voz = "Llevamos " + dinero(actual.total()) + (comparacion == null ? "" : ", " + comparacion)
+                + ". Hay " + abiertas.size() + (abiertas.size() == 1 ? " cuenta abierta." : " cuentas abiertas.");
+        return Tarjeta.reporte(titulo, null, voz, cifras, null);
+    }
+
+    // ───────────────────────── horas pico ─────────────────────────
+
+    static final String[] NOMBRES_DIA = {"Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"};
+
+    /**
+     * Cuándo llega la gente: cuentas cobradas agrupadas por la hora en que se
+     * ABRIERON (no cuando se cobraron) o por día de la semana. Se muestran como
+     * promedio por día para que un periodo de 4 semanas se lea igual que uno de una.
+     */
+    Tarjeta horasPico(Map<String, Object> p) {
+        var periodo = periodo(p);
+        var servicio = servicio(p);
+        boolean porHora = "HORA".equals(opcion(p, "por", "HORA", "DIA_SEMANA"));
+        var cuentas = ventas.cuentas(periodo, servicio);
+        String titulo = (porHora ? "Horas pico" : "Días más fuertes") + deServicio(servicio) + " — " + periodo.nombre();
+        if (cuentas.isEmpty()) {
+            String m = "No hubo ventas " + enPeriodo(periodo) + ".";
+            return Tarjeta.reporte(titulo, m, m, List.of(), null);
+        }
+        // Días distintos con venta: el divisor del promedio.
+        var dias = cuentas.stream().map(c -> c.abierta().toLocalDate()).collect(Collectors.toSet());
+        Map<Integer, long[]> conteo = new TreeMap<>();           // clave → [cuentas]
+        Map<Integer, BigDecimal> dinero = new TreeMap<>();
+        Map<Integer, Set<LocalDate>> diasPorClave = new TreeMap<>();
+        for (var c : cuentas) {
+            int clave = porHora ? c.abierta().getHour() : c.abierta().getDayOfWeek().getValue();
+            conteo.computeIfAbsent(clave, k -> new long[1])[0]++;
+            dinero.merge(clave, c.total(), BigDecimal::add);
+            diasPorClave.computeIfAbsent(clave, k -> new HashSet<>()).add(c.abierta().toLocalDate());
+        }
+        var filas = new ArrayList<List<String>>();
+        record Promedio(int clave, BigDecimal cuentas, BigDecimal ventas) {}
+        var promedios = new ArrayList<Promedio>();
+        for (var clave : conteo.keySet()) {
+            // Por hora se divide entre todos los días con venta; por día de la semana,
+            // entre cuántos lunes (martes…) hubo con venta en el periodo.
+            long divisor = porHora ? dias.size() : diasPorClave.get(clave).size();
+            var d = BigDecimal.valueOf(divisor);
+            var pr = new Promedio(clave, BigDecimal.valueOf(conteo.get(clave)[0]).divide(d, 1, RoundingMode.HALF_UP),
+                    dinero.get(clave).divide(d, 0, RoundingMode.HALF_UP));
+            promedios.add(pr);
+            filas.add(List.of(etiqueta(clave, porHora), pr.cuentas().stripTrailingZeros().toPlainString(), dinero(pr.ventas())));
+        }
+        var fuerte = promedios.stream().max(Comparator.comparing(Promedio::ventas)).orElseThrow();
+        var flojo = promedios.stream().min(Comparator.comparing(Promedio::ventas)).orElseThrow();
+        var cifras = List.of(
+                new Tarjeta.Cifra(porHora ? "Hora más fuerte" : "Día más fuerte", etiqueta(fuerte.clave(), porHora),
+                        dinero(fuerte.ventas()) + " en promedio"),
+                new Tarjeta.Cifra(porHora ? "Hora más floja" : "Día más flojo", etiqueta(flojo.clave(), porHora),
+                        dinero(flojo.ventas()) + " en promedio"));
+        String voz = (porHora ? "La hora más fuerte es de " : "El día más fuerte es el ") + etiqueta(fuerte.clave(), porHora).toLowerCase(Locale.ROOT)
+                + ", con " + dinero(fuerte.ventas()) + " en promedio.";
+        String nota = porHora ? "Promedio por día, según la hora en que se abrió cada cuenta. " + dias.size() + " días con venta."
+                : "Promedio por cada día de ese tipo con venta en el periodo.";
+        return Tarjeta.reporte(titulo, nota, voz, cifras,
+                new Tarjeta.Tabla(List.of(porHora ? "Hora" : "Día", "Cuentas", "Ventas"), filas));
+    }
+
+    static String etiqueta(int clave, boolean porHora) {
+        return porHora ? clave + ":00–" + (clave + 1) + ":00" : NOMBRES_DIA[clave - 1];
+    }
+
+    static String capitalizar(String s) { return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1); }
 
     // ───────────────────────── formato ─────────────────────────
 

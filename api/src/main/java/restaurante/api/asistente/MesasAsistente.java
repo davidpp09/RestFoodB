@@ -6,8 +6,7 @@ import org.springframework.transaction.annotation.Transactional;
 import restaurante.api.asistente.Cambio.MesaAntes;
 import restaurante.api.infra.errores.ValidacionException;
 import restaurante.api.mesa.*;
-import restaurante.api.orden.Orden;
-import restaurante.api.orden.OrdenRepository;
+import restaurante.api.asistente.ConsultasOperacion.CuentaAbierta;
 import restaurante.api.usuario.Roles;
 import restaurante.api.usuario.Usuario;
 import restaurante.api.usuario.UsuarioRepository;
@@ -32,7 +31,7 @@ public class MesasAsistente {
 
     @Autowired private MesaRepository mesas;
     @Autowired private MesaService mesaService;
-    @Autowired private OrdenRepository ordenes;
+    @Autowired private ConsultasOperacion operacion;
     @Autowired private UsuarioRepository usuarios;
     @Autowired private PropuestasPendientes propuestas;
 
@@ -44,9 +43,9 @@ public class MesasAsistente {
         String meseraPedida = texto(p, "mesera");
         var activas = mesas.findTodasConAsignacion().stream().filter(m -> Boolean.TRUE.equals(m.getActiva()))
                 .sorted(POR_NUMERO).toList();
-        Map<Long, Orden> abiertas = activas.isEmpty() ? Map.of() : ordenes.findActivasDeMesas(
-                        activas.stream().map(Mesa::getId_mesas).toList()).stream()
-                .collect(Collectors.toMap(o -> o.getMesa().getId_mesas(), Function.identity(), (a, b) -> a));
+        // PREPARANDO y SERVIDO: una cuenta servida pero sin cobrar sigue ocupando la mesa.
+        Map<Long, CuentaAbierta> abiertas = operacion.cuentasAbiertas().stream().filter(c -> c.idMesa() != null)
+                .collect(Collectors.toMap(CuentaAbierta::idMesa, Function.identity(), (a, b) -> a));
         var lista = activas;
         String de = "";
         if (meseraPedida != null) {
@@ -66,12 +65,57 @@ public class MesasAsistente {
         var filas = lista.stream().map(m -> {
             var orden = abiertas.get(m.getId_mesas());
             String estado = orden == null ? "libre"
-                    : "abierta " + orden.getFecha_apertura().format(HORA) + " · " + orden.getUsuario().getNombre();
+                    : "abierta " + orden.abierta().format(HORA) + " · " + orden.atiende();
             return List.of(m.getNumero(), Detalles.nombre(m.getUsuarioAsignado() == null ? null : m.getUsuarioAsignado().getNombre()), estado);
         }).toList();
         String voz = soloAbiertas ? "Hay " + lista.size() + (lista.size() == 1 ? " mesa abierta" : " mesas abiertas") + de + "."
                 : titulo + ": " + lista.size() + ", " + nAbiertas + " abiertas.";
         return Tarjeta.reporte(titulo, null, voz, cifras, new Tarjeta.Tabla(List.of("Mesa", "Asignada a", "Ahora"), filas));
+    }
+
+    // ───────────────────────── olvidadas ─────────────────────────
+
+    static final int MINUTOS_POR_DEFECTO = 120;
+
+    /**
+     * Cuentas abiertas hace más de N minutos (por defecto 2 horas), incluidas
+     * las de días anteriores. Muestra también cuánto lleva sin pedir nada: una
+     * mesa larga que sigue pidiendo no está olvidada; una quieta, quizá sí.
+     */
+    public Tarjeta olvidadas(Map<String, Object> p) {
+        Integer pedidos = entero(p, "minutos");
+        int minutos = pedidos == null ? MINUTOS_POR_DEFECTO : Math.max(15, Math.min(pedidos, 24 * 60));
+        var ahora = java.time.LocalDateTime.now();
+        var limite = ahora.minusMinutes(minutos);
+        var viejas = operacion.cuentasAbiertas().stream().filter(c -> c.abierta().isBefore(limite)).toList();
+        String titulo = "Cuentas abiertas hace más de " + duracion(minutos);
+        if (viejas.isEmpty()) {
+            String m = "No hay cuentas abiertas hace más de " + duracion(minutos) + ".";
+            return Tarjeta.reporte(titulo, m, m, List.of(), null);
+        }
+        long deOtroDia = viejas.stream().filter(c -> c.abierta().toLocalDate().isBefore(ahora.toLocalDate())).count();
+        var total = viejas.stream().map(CuentaAbierta::total).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+        var filas = viejas.stream().map(c -> List.of(c.nombre() + " · " + c.atiende(),
+                hace(c.abierta(), ahora), hace(c.ultimoMovimiento(), ahora))).toList();
+        var cifras = new ArrayList<Tarjeta.Cifra>();
+        cifras.add(new Tarjeta.Cifra("Cuentas", String.valueOf(viejas.size()), ReportesAsistente.dinero(total) + " sin cobrar"));
+        if (deOtroDia > 0) cifras.add(new Tarjeta.Cifra("De días anteriores", String.valueOf(deOtroDia), "Se quedaron abiertas"));
+        String voz = viejas.size() == 1 ? "Hay una cuenta abierta hace más de " + duracion(minutos) + ": " + viejas.get(0).nombre() + "."
+                : "Hay " + viejas.size() + " cuentas abiertas hace más de " + duracion(minutos) + ".";
+        return Tarjeta.reporte(titulo, null, voz, cifras, new Tarjeta.Tabla(List.of("Cuenta", "Abierta hace", "Sin pedir hace"), filas));
+    }
+
+    /** "2 h 15 min", "40 min", "3 días". */
+    static String hace(java.time.LocalDateTime desde, java.time.LocalDateTime ahora) {
+        long min = Math.max(0, java.time.Duration.between(desde, ahora).toMinutes());
+        if (min >= 48 * 60) return (min / (24 * 60)) + " días";
+        return duracion((int) min);
+    }
+
+    static String duracion(int minutos) {
+        if (minutos < 60) return minutos + " min";
+        int h = minutos / 60, m = minutos % 60;
+        return h + " h" + (m == 0 ? "" : " " + m + " min");
     }
 
     // ───────────────────────── asignar ─────────────────────────

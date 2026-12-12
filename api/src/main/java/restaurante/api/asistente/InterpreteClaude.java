@@ -19,11 +19,13 @@ public class InterpreteClaude implements InterpreteIA {
     private final AnthropicClient cliente;
     private final String modelo;
     private final List<Tool> herramientas;
+    private final List<Tool> herramientasSinDev;
 
     public InterpreteClaude(AnthropicClient cliente, String modelo) {
         this.cliente = cliente;
         this.modelo = modelo;
-        this.herramientas = HerramientasAsistente.TODAS.stream().map(InterpreteClaude::aTool).toList();
+        this.herramientas = HerramientasAsistente.para(true).stream().map(InterpreteClaude::aTool).toList();
+        this.herramientasSinDev = HerramientasAsistente.para(false).stream().map(InterpreteClaude::aTool).toList();
     }
 
     static Tool aTool(HerramientasAsistente.Definicion d) {
@@ -42,7 +44,7 @@ public class InterpreteClaude implements InterpreteIA {
     }
 
     @Override
-    public Interpretacion interpretar(String texto, List<Turno> historial, List<String> categorias) {
+    public Interpretacion interpretar(String texto, List<Turno> historial, List<String> categorias, boolean dev) {
         var params = MessageCreateParams.builder()
                 .model(modelo)
                 .maxTokens(4096L)
@@ -50,7 +52,7 @@ public class InterpreteClaude implements InterpreteIA {
                 // Esfuerzo bajo: la tarea es traducir una frase corta, no razonar a fondo.
                 .outputConfig(OutputConfig.builder().effort(OutputConfig.Effort.LOW).build())
                 .addUserMessage(HerramientasAsistente.mensajeConContexto(texto, historial, java.time.LocalDate.now()));
-        herramientas.forEach(t -> params.addTool(ToolUnion.ofTool(t)));
+        (dev ? herramientas : herramientasSinDev).forEach(t -> params.addTool(ToolUnion.ofTool(t)));
 
         Message respuesta = cliente.messages().create(params.build());
 

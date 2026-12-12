@@ -35,7 +35,7 @@ class InterpreteClaudeEnVivoTest {
     }
 
     static Interpretacion pide(String frase) {
-        var r = interprete.interpretar(frase, List.of(), CATEGORIAS);
+        var r = interprete.interpretar(frase, List.of(), CATEGORIAS, true);
         System.out.printf("%n«%s»%n  → %s%n  texto: %s%n  tokens: %d entrada / %d salida%n",
                 frase, r.acciones(), r.texto(), r.tokensEntrada(), r.tokensSalida());
         return r;
@@ -167,6 +167,29 @@ class InterpreteClaudeEnVivoTest {
         var a = unica(pide("¿qué es lo que más piden en el desayuno esta semana?"), HerramientasAsistente.PLATILLOS_VENDIDOS);
         assertEquals("DESAYUNO", a.parametros().get("servicio"));
         assertEquals("ESTA_SEMANA", a.parametros().get("periodo"));
+    }
+
+    @Test @Order(20) void comoVamos() {
+        unica(pide("¿cómo vamos hoy?"), HerramientasAsistente.COMO_VAMOS);
+    }
+
+    @Test @Order(21) void horasPico() {
+        var a = unica(pide("¿a qué hora se llena más el restaurante?"), HerramientasAsistente.HORAS_PICO);
+        assertEquals("HORA", a.parametros().get("por"));
+    }
+
+    @Test @Order(22) void diaMasFlojo() {
+        var a = unica(pide("¿cuál es el día más flojo de la semana?"), HerramientasAsistente.HORAS_PICO);
+        assertEquals("DIA_SEMANA", a.parametros().get("por"));
+    }
+
+    @Test @Order(23) void mesasOlvidadas() {
+        var a = unica(pide("¿hay mesas abiertas desde hace más de una hora?"), HerramientasAsistente.OLVIDADAS);
+        assertEquals(60, ((Number) a.parametros().get("minutos")).intValue());
+    }
+
+    @Test @Order(24) void saludDelSistema() {
+        unica(pide("¿está todo bien con el servidor? ¿se hizo el backup?"), HerramientasAsistente.SALUD);
     }
 
     @Test @Order(6) void ambiguaPreguntaSinCifras() {

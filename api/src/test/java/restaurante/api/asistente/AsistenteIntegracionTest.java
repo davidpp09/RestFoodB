@@ -147,7 +147,7 @@ class AsistenteIntegracionTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<InterpreteIA.Turno>> historial = ArgumentCaptor.forClass(List.class);
-        verify(interprete, times(2)).interpretar(anyString(), historial.capture(), any());
+        verify(interprete, times(2)).interpretar(anyString(), historial.capture(), any(), anyBoolean());
         var segundo = historial.getAllValues().get(1);
         assertEquals(1, segundo.size());
         assertEquals("pon la mila en 100", segundo.get(0).usuario());
@@ -156,7 +156,7 @@ class AsistenteIntegracionTest {
 
     @Test @DisplayName("sin herramienta, el texto del modelo se muestra como pregunta")
     void soloTexto() throws Exception {
-        when(interprete.interpretar(anyString(), any(), any()))
+        when(interprete.interpretar(anyString(), any(), any(), anyBoolean()))
                 .thenReturn(new Interpretacion(List.of(), "¿El precio de comida o el de desayuno?", 10, 5));
         var t = tarjetas(mensaje("ADMIN", "súbele a los chilaquiles")).get(0);
         assertEquals("TEXTO", t.get("tipo").asText());
@@ -165,7 +165,7 @@ class AsistenteIntegracionTest {
 
     @Test @DisplayName("si el modelo falla o manda basura, se responde con una tarjeta de error y nada cambia")
     void fallasDelModelo() throws Exception {
-        when(interprete.interpretar(anyString(), any(), any())).thenThrow(new RuntimeException("timeout"));
+        when(interprete.interpretar(anyString(), any(), any(), anyBoolean())).thenThrow(new RuntimeException("timeout"));
         assertEquals("ERROR", tarjetas(mensaje("ADMIN", "súbele 5 a todo")).get(0).get("tipo").asText());
 
         responde(new Accion("borrar_todo", Map.of()),
@@ -246,7 +246,7 @@ class AsistenteIntegracionTest {
         // doReturn y no when(...): si un test anterior dejó el doble lanzando una
         // excepción, when() la dispararía al volver a configurarlo.
         doReturn(new Interpretacion(List.of(acciones), "", 100, 20))
-                .when(interprete).interpretar(anyString(), any(), any());
+                .when(interprete).interpretar(anyString(), any(), any(), anyBoolean());
     }
 
     private static Map<String, Object> mapa(Object... pares) {

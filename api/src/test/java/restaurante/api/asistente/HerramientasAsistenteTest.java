@@ -38,9 +38,21 @@ class HerramientasAsistenteTest {
         assertEquals(List.of("consultar_precios", "proponer_cambio_precios", "consultar_saldo",
                 "consultar_ventas", "consultar_platillos_vendidos", "consultar_ventas_por_persona", "consultar_platillos_cancelados",
                 "proponer_alta_platillo", "proponer_estado_platillo", "consultar_historial_precios",
-                "consultar_mesas", "proponer_asignar_mesas", "proponer_cubrir_turno"), nombres);
+                "consultar_mesas", "proponer_asignar_mesas", "proponer_cubrir_turno",
+                "consultar_como_vamos_hoy", "consultar_horas_pico", "consultar_mesas_olvidadas",
+                "consultar_salud_sistema"), nombres);
         // Lo que escribe pasa por Confirmar, que no es una herramienta: el modelo no puede aplicar nada.
         nombres.forEach(n -> assertTrue(n.startsWith("consultar_") || n.startsWith("proponer_"), n));
+    }
+
+    @Test @DisplayName("al ADMIN no se le ofrecen las herramientas de desarrollo; al DEV sí")
+    void herramientasPorRol() {
+        var admin = HerramientasAsistente.para(false).stream().map(HerramientasAsistente.Definicion::nombre).toList();
+        var dev = HerramientasAsistente.para(true).stream().map(HerramientasAsistente.Definicion::nombre).toList();
+        assertFalse(admin.contains(HerramientasAsistente.SALUD));
+        assertTrue(dev.contains(HerramientasAsistente.SALUD));
+        assertTrue(admin.contains(HerramientasAsistente.COMO_VAMOS));
+        assertEquals(HerramientasAsistente.TODAS.size(), dev.size());
     }
 
     @Test @DisplayName("los reportes piden el TIPO de periodo, no fechas calculadas por el modelo")

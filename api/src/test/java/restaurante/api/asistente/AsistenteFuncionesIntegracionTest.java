@@ -18,6 +18,7 @@ import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -44,7 +45,8 @@ class AsistenteFuncionesIntegracionTest {
     static final LocalDateTime MEDIODIA = LocalDateTime.parse(DIA + "T14:00:00");
 
     String sufijo, nombreCategoria;
-    long categoria, enchiladas, chilaquiles, milanesa, ana, lupe, admin;
+    long categoria, enchiladas, chilaquiles, milanesa, ana, lupe, admin, dev;
+    long quien; // quién manda el mensaje: el admin, salvo que la prueba diga otra cosa
     final List<Long> mesasCreadas = new ArrayList<>();
     int base;
 
@@ -53,6 +55,8 @@ class AsistenteFuncionesIntegracionTest {
         admin = usuario("Admin " + sufijo, "ADMIN");
         ana = usuario("Ana " + sufijo, "MESERO");
         lupe = usuario("Lupe " + sufijo, "MESERO");
+        dev = usuario("Dev " + sufijo, "DEV");
+        quien = admin;
         nombreCategoria = "Funciones " + sufijo;
         categoria = insertar("INSERT INTO categorias(nombre,impresora,max_activos) VALUES (?, 'COCINA_1',7)", nombreCategoria);
         enchiladas = producto("Enchiladas", 70);
@@ -63,7 +67,7 @@ class AsistenteFuncionesIntegracionTest {
     }
 
     @AfterEach void limpiar() {
-        var gente = List.of(admin, ana, lupe);
+        var gente = List.of(admin, ana, lupe, dev);
         gente.forEach(id -> jdbc.update("DELETE FROM asistente_bitacora WHERE id_usuario = ?", id));
         gente.forEach(id -> jdbc.update("DELETE FROM eventos_orden WHERE id_usuario = ?", id));
         gente.forEach(id -> jdbc.update("DELETE FROM orden_detalle WHERE id_orden IN (SELECT id_ordenes FROM ordenes WHERE id_usuario = ?)", id));
@@ -287,10 +291,101 @@ class AsistenteFuncionesIntegracionTest {
         assertTrue(fila(t, 0).get(2).endsWith("Ana " + sufijo));
     }
 
+    @Test @DisplayName("mesas olvidadas: salen las abiertas hace más de 2 horas, no las recientes; una SERVIDA sin cobrar también cuenta")
+    void mesasOlvidadas() throws Exception {
+        long vieja = mesa(base + 1, ana);
+        long reciente = mesa(base + 2, ana);
+        insertar("INSERT INTO ordenes(fecha_apertura,estatus,total,id_usuario,id_mesa,tipo,servicio,numero_comanda) "
+                + "VALUES (?, 'SERVIDO', 320, ?, ?, 'LOZA', 'COMIDA', 1)", LocalDateTime.now().minusHours(3), ana, vieja);
+        insertar("INSERT INTO ordenes(fecha_apertura,estatus,total,id_usuario,id_mesa,tipo,servicio,numero_comanda) "
+                + "VALUES (?, 'PREPARANDO', 80, ?, ?, 'LOZA', 'COMIDA', 2)", LocalDateTime.now().minusMinutes(30), ana, reciente);
+
+        responde(new Accion(HerramientasAsistente.OLVIDADAS, mapa("minutos", null)));
+        var t = tarjetas(mensaje("¿hay mesas olvidadas?")).get(0);
+        assertEquals("Cuentas abiertas hace más de 2 h", t.get("titulo").asText());
+        var nuestras = new ArrayList<List<String>>();
+        for (int i = 0; i < t.get("tabla").get("filas").size(); i++) {
+            var f = fila(t, i);
+            if (f.get(0).contains("Ana " + sufijo)) nuestras.add(f);
+        }
+        assertEquals(1, nuestras.size(), "solo la de hace 3 horas");
+        assertEquals("Mesa " + (base + 1) + " · Ana " + sufijo, nuestras.get(0).get(0));
+        assertEquals("3 h", nuestras.get(0).get(1));
+
+        // "¿Qué mesas están abiertas?" también debe ver la SERVIDA: sigue ocupando la mesa.
+        responde(new Accion(HerramientasAsistente.MESAS, mapa("filtro", "ABIERTAS", "mesera", "ana " + sufijo)));
+        assertEquals(2, tarjetas(mensaje("¿qué mesas tiene abiertas Ana?")).get(0).get("tabla").get("filas").size());
+    }
+
+    @Test @DisplayName("horas pico: agrupa por la hora en que se abrió la cuenta y marca la más fuerte y la más floja")
+    void horasPico() throws Exception {
+        orden(ana, "PAGADA", "COMIDA", 100, MEDIODIA);                  // abierta 13:20
+        orden(ana, "PAGADA", "COMIDA", 150, MEDIODIA);                  // abierta 13:20
+        orden(ana, "PAGADA", "COMIDA", 50, MEDIODIA.plusHours(1));      // abierta 14:20
+        orden(lupe, "PAGADA", "DESAYUNO", 30, MEDIODIA.minusHours(4));  // abierta 9:20
+        orden(lupe, "CANCELADA", "COMIDA", 999, MEDIODIA.plusHours(3)); // no es venta
+
+        responde(new Accion(HerramientasAsistente.HORAS_PICO, con(periodoDia(), "por", "HORA", "servicio", "AMBOS")));
+        var t = tarjetas(mensaje("¿a qué hora se llena?")).get(0);
+        assertEquals(List.of("9:00–10:00", "1", "$30"), fila(t, 0));
+        assertEquals(List.of("13:00–14:00", "2", "$250"), fila(t, 1));
+        assertEquals(List.of("14:00–15:00", "1", "$50"), fila(t, 2));
+        assertEquals(3, t.get("tabla").get("filas").size());
+        assertEquals("13:00–14:00", cifras(t).get("Hora más fuerte").get("valor").asText());
+        assertEquals("9:00–10:00", cifras(t).get("Hora más floja").get("valor").asText());
+
+        // Solo comida: el desayuno desaparece.
+        responde(new Accion(HerramientasAsistente.HORAS_PICO, con(periodoDia(), "por", "HORA", "servicio", "COMIDA")));
+        assertEquals(2, tarjetas(mensaje("¿y en la comida?")).get(0).get("tabla").get("filas").size());
+
+        // Por día de la semana, en un rango de lunes a martes.
+        orden(ana, "PAGADA", "COMIDA", 40, MEDIODIA.minusDays(1));
+        responde(new Accion(HerramientasAsistente.HORAS_PICO, mapa("periodo", "RANGO", "mes", null, "anio", null,
+                "fecha", "2025-03-03", "fecha_fin", DIA, "por", "DIA_SEMANA", "servicio", "AMBOS")));
+        var dias = tarjetas(mensaje("¿qué día es el más fuerte?")).get(0);
+        assertEquals(List.of("Lunes", "1", "$40"), fila(dias, 0));
+        assertEquals(List.of("Martes", "4", "$330"), fila(dias, 1));
+        assertEquals("Martes", cifras(dias).get("Día más fuerte").get("valor").asText());
+    }
+
+    @Test @DisplayName("cómo vamos hoy: lo cobrado hoy y las cuentas abiertas por cobrar")
+    void comoVamos() throws Exception {
+        long abierta = mesa(base + 1, ana);
+        insertar("INSERT INTO ordenes(fecha_apertura,estatus,total,id_usuario,id_mesa,tipo,servicio,numero_comanda) "
+                + "VALUES (?, 'PREPARANDO', 80, ?, ?, 'LOZA', 'COMIDA', 1)", LocalDateTime.now().minusMinutes(5), ana, abierta);
+        responde(new Accion(HerramientasAsistente.COMO_VAMOS, Map.of()));
+        var t = tarjetas(mensaje("¿cómo vamos?")).get(0);
+        assertEquals("REPORTE", t.get("tipo").asText());
+        assertTrue(t.get("titulo").asText().startsWith("Cómo vamos hoy, "), t.get("titulo").asText());
+        var c = cifras(t);
+        assertTrue(c.containsKey("Vendido hasta ahora"));
+        assertTrue(c.containsKey("Cuentas cobradas"));
+        assertTrue(c.get("Abiertas ahora").get("nota").asText().endsWith("por cobrar"));
+        assertTrue(t.get("paraVoz").asText().startsWith("Llevamos "));
+    }
+
+    @Test @DisplayName("salud del sistema: el DEV la ve; al ADMIN se le niega aunque el modelo la pida")
+    void saludSoloDev() throws Exception {
+        responde(new Accion(HerramientasAsistente.SALUD, Map.of()));
+        var negada = tarjetas(mensaje("¿está todo bien?")).get(0);
+        assertEquals("ERROR", negada.get("tipo").asText());
+        assertEquals("Esa consulta es solo para el desarrollador.", negada.get("mensaje").asText());
+
+        quien = dev;
+        var t = tarjetas(mensaje("¿está todo bien?")).get(0);
+        assertEquals("REPORTE", t.get("tipo").asText(), t.toString());
+        assertEquals("Salud del sistema", t.get("titulo").asText());
+        var c = cifras(t);
+        assertEquals(8, c.size());
+        assertTrue(c.get("Base de datos").get("valor").asText().startsWith("Responde en "));
+        assertTrue(c.containsKey("Último backup"));
+        assertTrue(c.containsKey("Impresoras"));
+    }
+
     // ───────── ayudas ─────────
 
     private void responde(Accion... acciones) {
-        doReturn(new Interpretacion(List.of(acciones), "", 100, 20)).when(interprete).interpretar(anyString(), any(), any());
+        doReturn(new Interpretacion(List.of(acciones), "", 100, 20)).when(interprete).interpretar(anyString(), any(), any(), anyBoolean());
     }
 
     private String propuesta(Accion accion) throws Exception {
@@ -354,7 +449,7 @@ class AsistenteFuncionesIntegracionTest {
         return lista;
     }
 
-    private String token() { return "Bearer " + tokens.generarToken(usuarios.findById(admin).orElseThrow()); }
+    private String token() { return "Bearer " + tokens.generarToken(usuarios.findById(quien).orElseThrow()); }
 
     private long usuario(String nombre, String rol) {
         return insertar("INSERT INTO usuarios(nombre,rol,contrasena,estatus,email) VALUES (?,?, 'x',1,?)",
@@ -399,7 +494,12 @@ class AsistenteFuncionesIntegracionTest {
         var key = new org.springframework.jdbc.support.GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement(sql, java.sql.Statement.RETURN_GENERATED_KEYS);
-            for (int i = 0; i < parametros.length; i++) ps.setObject(i + 1, parametros[i]);
+            for (int i = 0; i < parametros.length; i++) {
+                // Como Timestamp, para que el driver convierta la zona horaria igual que
+                // Hibernate en la app; un LocalDateTime suelto se guarda sin convertir y
+                // se lee 6 horas corrido (serverTimezone=UTC).
+                ps.setObject(i + 1, parametros[i] instanceof LocalDateTime t ? java.sql.Timestamp.valueOf(t) : parametros[i]);
+            }
             return ps;
         }, key);
         return key.getKey().longValue();
