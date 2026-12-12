@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Prueba CONTRA LA API REAL: comprueba que Haiku traduce frases típicas a la
- * herramienta correcta. Cuesta centavos (unas 6 llamadas ≈ $0.01 USD), así que
+ * herramienta correcta. Cuesta centavos (7 llamadas ≈ $0.002 USD), así que
  * NO corre en el CI ni en `./mvnw test` normal: solo si ANTHROPIC_API_KEY está
  * en el entorno. Para correrla en el servidor sin que la llave toque la pantalla:
  *
@@ -81,6 +81,12 @@ class InterpreteClaudeEnVivoTest {
         var r = pide("cierra la mesa 5");
         assertTrue(r.acciones().isEmpty(), r.acciones().toString());
         assertFalse(r.texto().isBlank());
+    }
+
+    @Test @Order(7) void saldo() {
+        var r = pide("oye, ¿cuánto saldo le queda al asistente?");
+        assertEquals(1, r.acciones().size());
+        assertEquals(HerramientasAsistente.SALDO, r.acciones().get(0).herramienta());
     }
 
     @Test @Order(6) void ambiguaPreguntaSinCifras() {

@@ -48,6 +48,7 @@ public class AsistenteService {
     @Autowired private PropuestasPendientes propuestas;
     @Autowired private MemoriaConversacion memoria;
     @Autowired private ObjectMapper json;
+    @Autowired private SaldoAsistente saldo;
 
     @Value("${asistente.limite-diario:150}")
     private int limiteDiario;
@@ -117,6 +118,7 @@ public class AsistenteService {
         return switch (accion.herramienta()) {
             case HerramientasAsistente.CONSULTAR -> consultar(p, carta);
             case HerramientasAsistente.PROPONER -> proponer(p, carta, usuario);
+            case HerramientasAsistente.SALDO -> Tarjeta.saldo(saldo.saldo());
             default -> throw new ValidacionException("El asistente pidió una acción desconocida: " + accion.herramienta());
         };
     }
@@ -247,7 +249,7 @@ public class AsistenteService {
                 interpretacion == null ? null : (int) interpretacion.tokensEntrada(),
                 interpretacion == null ? null : (int) interpretacion.tokensSalida()));
         memoria.agregar(usuario.getId_usuarios(), texto, resumen);
-        return new DatosRespuestaAsistente(tarjetas);
+        return new DatosRespuestaAsistente(tarjetas, saldo.saldo());
     }
 
     /** Resumen de lo que pasó, escrito por el código, para la memoria y la bitácora. */
@@ -258,6 +260,7 @@ public class AsistenteService {
             case ELEGIR -> "[el sistema preguntó cuál: " + nombres(t.opciones().stream().map(Tarjeta.Opcion::etiqueta).toList()) + "]";
             case CONSULTA -> "[el sistema mostró " + t.platillos().size() + " platillos: "
                     + nombres(t.platillos().stream().map(Tarjeta.PlatilloPrecio::nombre).toList()) + "]";
+            case SALDO -> "[el sistema mostró el saldo del asistente]";
             case TEXTO -> "[respuesta: " + t.mensaje() + "]";
             case ERROR -> "[no se pudo: " + t.mensaje() + "]";
             case HECHO -> "[" + t.mensaje() + "]";

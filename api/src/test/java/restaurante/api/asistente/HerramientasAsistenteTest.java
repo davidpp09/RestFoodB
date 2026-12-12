@@ -32,9 +32,9 @@ class HerramientasAsistenteTest {
         }
     }
 
-    @Test @DisplayName("solo existen las dos herramientas de precios: ninguna escribe en la base")
+    @Test @DisplayName("lista cerrada de herramientas: ninguna escribe en la base")
     void listaCerrada() {
-        assertEquals(List.of("consultar_precios", "proponer_cambio_precios"),
+        assertEquals(List.of("consultar_precios", "proponer_cambio_precios", "consultar_saldo"),
                 HerramientasAsistente.TODAS.stream().map(HerramientasAsistente.Definicion::nombre).toList());
     }
 

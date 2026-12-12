@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.*;
 import restaurante.api.asistente.AsistenteService;
 import restaurante.api.asistente.DatosMensajeAsistente;
 import restaurante.api.asistente.DatosRespuestaAsistente;
+import restaurante.api.asistente.SaldoAsistente;
 import restaurante.api.asistente.Tarjeta;
 import restaurante.api.usuario.Usuario;
 
@@ -25,6 +26,13 @@ import restaurante.api.usuario.Usuario;
 public class AsistenteController {
 
     @Autowired private AsistenteService service;
+    @Autowired private SaldoAsistente saldo;
+
+    /** Para la barra de saldo. Solo porcentaje y nivel, sin dinero. */
+    @GetMapping("/saldo")
+    public SaldoAsistente.DatosSaldo saldo() {
+        return saldo.saldo();
+    }
 
     @PostMapping("/mensaje")
     public DatosRespuestaAsistente mensaje(@RequestBody @Valid DatosMensajeAsistente datos,

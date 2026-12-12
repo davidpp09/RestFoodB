@@ -18,6 +18,7 @@ public final class HerramientasAsistente {
 
     public static final String CONSULTAR = "consultar_precios";
     public static final String PROPONER = "proponer_cambio_precios";
+    public static final String SALDO = "consultar_saldo";
 
     public record Definicion(String nombre, String descripcion, Map<String, Object> propiedades) {}
 
@@ -64,7 +65,11 @@ public final class HerramientasAsistente {
                                     "description", "Pesos a sumar o restar, o el precio nuevo si es FIJAR. Siempre positivo."),
                             "nombre", textoONulo("Platillo al que aplica, como lo dijo el usuario. Nulo si aplica a un grupo por precio o categoría."),
                             "categoria", textoONulo("Categoría exacta de la lista. Nulo si no la mencionó."),
-                            "precio_actual", numeroONulo("Solo los platillos que hoy cuestan esto (\"las comidas de 70\" → 70). Nulo si no lo mencionó.")))
+                            "precio_actual", numeroONulo("Solo los platillos que hoy cuestan esto (\"las comidas de 70\" → 70). Nulo si no lo mencionó."))),
+            new Definicion(SALDO,
+                    "Muestra cuánto queda del saldo (crédito) del asistente. Úsala si preguntan cuánto "
+                            + "saldo, crédito o uso queda. Tú no conoces el saldo: el sistema lo muestra.",
+                    ordenadas())
     );
 
     /** Instrucciones del sistema. Las categorías vienen de la base, el resto es fijo. */
@@ -89,7 +94,8 @@ public final class HerramientasAsistente {
                 7. Si la orden es ambigua y no puedes llenar los parámetros, NO adivines: responde \
                 con una pregunta corta, sin cifras.
                 8. Si piden algo que no puedes hacer con las herramientas (reportes, borrar platillos, \
-                mesas, etc.), dilo en una frase y menciona lo que sí puedes: consultar y cambiar precios.
+                mesas, etc.), dilo en una frase y menciona lo que sí puedes: consultar y cambiar precios, \
+                y decir cuánto saldo le queda al asistente.
                 9. Responde siempre en español.
 
                 El mensaje del usuario puede traer un bloque "Conversación reciente" con lo que pasó \

@@ -13,9 +13,9 @@ import java.util.List;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record Tarjeta(Tipo tipo, String titulo, String mensaje, String paraVoz,
                       String propuestaId, List<PlanificadorPrecios.Linea> lineas, List<String> avisos,
-                      List<Opcion> opciones, List<PlatilloPrecio> platillos) {
+                      List<Opcion> opciones, List<PlatilloPrecio> platillos, Integer porcentaje) {
 
-    public enum Tipo { PROPUESTA, ELEGIR, CONSULTA, HECHO, TEXTO, ERROR }
+    public enum Tipo { PROPUESTA, ELEGIR, CONSULTA, SALDO, HECHO, TEXTO, ERROR }
 
     /** Una opción de "¿cuál?": cada una trae su propuesta lista para confirmar. */
     public record Opcion(String etiqueta, Tarjeta propuesta) {}
@@ -25,20 +25,26 @@ public record Tarjeta(Tipo tipo, String titulo, String mensaje, String paraVoz,
     static Tarjeta propuesta(Propuesta p) {
         int n = p.lineas().size();
         String voz = p.titulo() + ": " + n + (n == 1 ? " platillo" : " platillos") + ". ¿Confirmas?";
-        return new Tarjeta(Tipo.PROPUESTA, p.titulo(), null, voz, p.id(), p.lineas(), p.avisos(), null, null);
+        return new Tarjeta(Tipo.PROPUESTA, p.titulo(), null, voz, p.id(), p.lineas(), p.avisos(), null, null, null);
     }
 
     static Tarjeta elegir(String titulo, List<Opcion> opciones) {
-        return new Tarjeta(Tipo.ELEGIR, titulo, null, titulo, null, null, null, opciones, null);
+        return new Tarjeta(Tipo.ELEGIR, titulo, null, titulo, null, null, null, opciones, null, null);
     }
 
     static Tarjeta consulta(String titulo, String mensaje, List<PlatilloPrecio> platillos) {
-        return new Tarjeta(Tipo.CONSULTA, titulo, mensaje, mensaje, null, null, null, null, platillos);
+        return new Tarjeta(Tipo.CONSULTA, titulo, mensaje, mensaje, null, null, null, null, platillos, null);
     }
 
-    static Tarjeta hecho(String mensaje) { return new Tarjeta(Tipo.HECHO, "Listo", mensaje, mensaje, null, null, null, null, null); }
+    /** Solo porcentaje: el saldo nunca se muestra en dinero. */
+    static Tarjeta saldo(SaldoAsistente.DatosSaldo saldo) {
+        String frase = SaldoAsistente.frase(saldo);
+        return new Tarjeta(Tipo.SALDO, "Saldo del asistente", frase, frase, null, null, null, null, null, saldo.porcentajeRestante());
+    }
 
-    static Tarjeta texto(String mensaje) { return new Tarjeta(Tipo.TEXTO, null, mensaje, mensaje, null, null, null, null, null); }
+    static Tarjeta hecho(String mensaje) { return new Tarjeta(Tipo.HECHO, "Listo", mensaje, mensaje, null, null, null, null, null, null); }
 
-    static Tarjeta error(String mensaje) { return new Tarjeta(Tipo.ERROR, "No se pudo", mensaje, mensaje, null, null, null, null, null); }
+    static Tarjeta texto(String mensaje) { return new Tarjeta(Tipo.TEXTO, null, mensaje, mensaje, null, null, null, null, null, null); }
+
+    static Tarjeta error(String mensaje) { return new Tarjeta(Tipo.ERROR, "No se pudo", mensaje, mensaje, null, null, null, null, null, null); }
 }

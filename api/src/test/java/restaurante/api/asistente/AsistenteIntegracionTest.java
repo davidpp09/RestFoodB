@@ -219,6 +219,27 @@ class AsistenteIntegracionTest {
         assertEquals(1, bitacora("ADMIN", "CANCELACION"));
     }
 
+    @Test @DisplayName("'¿cuánto saldo queda?' responde con porcentaje calculado por código, nunca con dinero")
+    void saldo() throws Exception {
+        responde(new Accion(HerramientasAsistente.SALDO, Map.of()));
+        var respuesta = json.readTree(mensaje("ADMIN", "¿cuánto saldo le queda?").andReturn().getResponse().getContentAsString());
+        var tarjeta = respuesta.get("tarjetas").get(0);
+        assertEquals("SALDO", tarjeta.get("tipo").asText());
+        assertTrue(tarjeta.get("porcentaje").asInt() >= 0 && tarjeta.get("porcentaje").asInt() <= 100);
+        assertTrue(tarjeta.get("mensaje").asText().contains("%"));
+        assertFalse(tarjeta.toString().contains("$"), "no debe aparecer dinero: " + tarjeta);
+        // La respuesta de cada mensaje trae el saldo para mover la barra.
+        assertTrue(respuesta.get("saldo").has("porcentajeRestante"));
+
+        var barra = json.readTree(mvc.perform(get("/asistente/saldo").header("Authorization", token("DEV")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        var campos = new ArrayList<String>();
+        barra.fieldNames().forEachRemaining(campos::add);
+        assertEquals(List.of("porcentajeRestante", "nivel"), campos, "la barra solo recibe porcentaje y nivel");
+
+        mvc.perform(get("/asistente/saldo").header("Authorization", token("MESERO"))).andExpect(status().isForbidden());
+    }
+
     // ───────── ayudas ─────────
 
     private void responde(Accion... acciones) {
