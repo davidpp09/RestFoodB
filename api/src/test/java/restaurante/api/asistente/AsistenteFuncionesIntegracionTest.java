@@ -77,13 +77,14 @@ class AsistenteFuncionesIntegracionTest {
 
     // ───────── reportes ─────────
 
-    @Test @DisplayName("ventas de un día: solo cuentan las PAGADAS, separa comida y desayuno y compara con el día anterior")
+    @Test @DisplayName("ventas de un día: solo cuentan las PAGADAS, separa comida y desayuno y compara con el mismo día de la semana anterior")
     void ventasDelDia() throws Exception {
         orden(ana, "PAGADA", "COMIDA", 100, MEDIODIA);
         orden(ana, "PAGADA", "COMIDA", 150, MEDIODIA.plusHours(1));
         orden(lupe, "PAGADA", "DESAYUNO", 50, MEDIODIA.minusHours(4));
         orden(lupe, "CANCELADA", "COMIDA", 999, MEDIODIA); // no es venta
-        orden(ana, "PAGADA", "COMIDA", 200, MEDIODIA.minusDays(1));
+        orden(ana, "PAGADA", "COMIDA", 200, MEDIODIA.minusWeeks(1));
+        orden(ana, "PAGADA", "COMIDA", 5000, MEDIODIA.minusDays(1)); // el lunes no cuenta para comparar un martes
 
         responde(new Accion(HerramientasAsistente.VENTAS, periodoDia()));
         var t = tarjetas(mensaje("¿cuánto vendimos el 4 de marzo?")).get(0);
@@ -91,7 +92,7 @@ class AsistenteFuncionesIntegracionTest {
         assertEquals("Ventas de martes 4 de marzo", t.get("titulo").asText());
         var cifras = cifras(t);
         assertEquals("$300", cifras.get("Ventas").get("valor").asText());
-        assertEquals("+50% contra lunes 3 de marzo", cifras.get("Ventas").get("nota").asText());
+        assertEquals("+50% contra el martes 25 de febrero", cifras.get("Ventas").get("nota").asText());
         assertEquals("3", cifras.get("Cuentas cobradas").get("valor").asText());
         assertEquals("Ticket promedio $100", cifras.get("Cuentas cobradas").get("nota").asText());
         assertEquals("$250", cifras.get("Comida").get("valor").asText());
@@ -114,6 +115,21 @@ class AsistenteFuncionesIntegracionTest {
         var menos = tarjetas(mensaje("¿qué no se vende?")).get(0);
         assertEquals(List.of("Milanesa " + sufijo, "0", "$0"), fila(menos, 0));
         assertEquals(1, menos.get("tabla").get("filas").size(), "respeta cuántos pidió");
+    }
+
+    @Test @DisplayName("lo más vendido solo del desayuno no cuenta lo de la comida")
+    void soloUnTurno() throws Exception {
+        var desayuno = orden(ana, "PAGADA", "DESAYUNO", 65, MEDIODIA.minusHours(4));
+        detalle(desayuno, chilaquiles, 1, 65);
+        var comida = orden(ana, "PAGADA", "COMIDA", 210, MEDIODIA);
+        detalle(comida, enchiladas, 3, 210);
+
+        responde(new Accion(HerramientasAsistente.PLATILLOS_VENDIDOS, con(periodoDia(), "orden", "MAS",
+                "categoria", nombreCategoria, "cuantos", null, "servicio", "DESAYUNO")));
+        var t = tarjetas(mensaje("¿qué se vendió más en el desayuno?")).get(0);
+        assertEquals(1, t.get("tabla").get("filas").size());
+        assertEquals(List.of("Chilaquiles " + sufijo, "1", "$65"), fila(t, 0));
+        assertTrue(t.get("titulo").asText().contains("en el desayuno"));
     }
 
     @Test @DisplayName("ventas por persona, de todos o de una sola por nombre")

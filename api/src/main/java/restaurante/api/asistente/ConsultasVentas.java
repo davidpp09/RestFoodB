@@ -58,25 +58,31 @@ public class ConsultasVentas {
         return new Resumen(ordenes, desayuno.add(comida), desayuno, comida, dias);
     }
 
-    public List<VentaPlatillo> porPlatillo(Periodo p) {
+    /** {@code servicio} null = los dos turnos. */
+    public List<VentaPlatillo> porPlatillo(Periodo p, Servicio servicio) {
         return em.createQuery("""
                 SELECT pr.nombre, c.nombre, SUM(d.cantidad), COALESCE(SUM(d.subtotal), 0)
                 FROM ordenDetalle d JOIN d.orden o JOIN d.producto pr JOIN pr.categoria c
                 WHERE o.estatus = :pagada AND o.fechaCierre BETWEEN :inicio AND :fin
+                  AND (:servicio IS NULL OR o.servicio = :servicio)
                 GROUP BY pr.id_productos, pr.nombre, c.nombre""", Object[].class)
                 .setParameter("pagada", Estatus.PAGADA).setParameter("inicio", inicio(p)).setParameter("fin", fin(p))
+                .setParameter("servicio", servicio)
                 .getResultList().stream()
                 .map(f -> new VentaPlatillo((String) f[0], (String) f[1], ((Number) f[2]).longValue(), (BigDecimal) f[3]))
                 .toList();
     }
 
-    public List<VentaPersona> porPersona(Periodo p) {
+    /** {@code servicio} null = los dos turnos. */
+    public List<VentaPersona> porPersona(Periodo p, Servicio servicio) {
         return em.createQuery("""
                 SELECT u.nombre, u.rol, COUNT(o), COALESCE(SUM(o.total), 0)
                 FROM orden o JOIN o.usuario u
                 WHERE o.estatus = :pagada AND o.fechaCierre BETWEEN :inicio AND :fin
+                  AND (:servicio IS NULL OR o.servicio = :servicio)
                 GROUP BY u.id_usuarios, u.nombre, u.rol""", Object[].class)
                 .setParameter("pagada", Estatus.PAGADA).setParameter("inicio", inicio(p)).setParameter("fin", fin(p))
+                .setParameter("servicio", servicio)
                 .getResultList().stream()
                 .map(f -> new VentaPersona((String) f[0], String.valueOf(f[1]), (Long) f[2], (BigDecimal) f[3]))
                 .toList();

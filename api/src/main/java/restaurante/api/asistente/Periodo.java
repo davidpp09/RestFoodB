@@ -19,14 +19,34 @@ import java.util.Locale;
  */
 public record Periodo(LocalDate desde, LocalDate hasta, String nombre) {
 
-    public enum Tipo { HOY, AYER, ESTA_SEMANA, SEMANA_PASADA, ESTE_MES, MES_PASADO, MES, DIA, RANGO }
+    public enum Tipo { HOY, AYER, ESTA_SEMANA, SEMANA_PASADA, ESTE_MES, MES_PASADO, MES, DIA, RANGO, DIA_SEMANA, ULTIMOS_DIAS }
 
     static final Locale ES = Locale.forLanguageTag("es-MX");
     /** Un reporte por voz no necesita más; evita consultas de años completos por un dedazo. */
     static final int MAX_DIAS = 366;
 
     public static Periodo resolver(Tipo tipo, Integer mes, Integer anio, LocalDate fecha, LocalDate fechaFin, LocalDate hoy) {
+        return resolver(tipo, mes, anio, fecha, fechaFin, null, null, hoy);
+    }
+
+    /**
+     * @param diaSemana para DIA_SEMANA ("el lunes", "el sábado pasado"): el más reciente ANTES de hoy.
+     *                  Un sábado, "el sábado" es el de hace una semana; para hoy se usa HOY.
+     * @param dias      para ULTIMOS_DIAS ("los últimos 7 días"): incluye hoy.
+     */
+    public static Periodo resolver(Tipo tipo, Integer mes, Integer anio, LocalDate fecha, LocalDate fechaFin,
+                                   DayOfWeek diaSemana, Integer dias, LocalDate hoy) {
         return switch (tipo) {
+            case DIA_SEMANA -> {
+                if (diaSemana == null) throw new ValidacionException("¿Qué día de la semana?");
+                var d = hoy.minusDays(1).with(TemporalAdjusters.previousOrSame(diaSemana));
+                yield dia(d, nombreDia(d));
+            }
+            case ULTIMOS_DIAS -> {
+                if (dias == null || dias < 1) throw new ValidacionException("¿Cuántos días?");
+                if (dias > MAX_DIAS) throw new ValidacionException("El periodo es demasiado largo: máximo " + MAX_DIAS + " días.");
+                yield new Periodo(hoy.minusDays(dias - 1L), hoy, dias == 1 ? "hoy" : "los últimos " + dias + " días");
+            }
             case HOY -> dia(hoy, "hoy");
             case AYER -> dia(hoy.minusDays(1), "ayer");
             case ESTA_SEMANA -> {
@@ -69,8 +89,8 @@ public record Periodo(LocalDate desde, LocalDate hasta, String nombre) {
     /**
      * El periodo inmediato anterior para comparar. Un mes completo se compara con
      * el mes completo anterior; un mes en curso, con los mismos días del mes
-     * anterior (del 1 al 12 contra del 1 al 12); lo demás, con el mismo número
-     * de días justo antes.
+     * anterior (del 1 al 12 contra del 1 al 12); un día, con el mismo día de la
+     * semana anterior; lo demás, con el mismo número de días justo antes.
      */
     public Periodo anterior() {
         boolean empiezaEnUno = desde.getDayOfMonth() == 1;
@@ -82,6 +102,12 @@ public record Periodo(LocalDate desde, LocalDate hasta, String nombre) {
             return new Periodo(ym.atDay(1), ym.atDay(dia), "los mismos días de " + nombreMes(ym));
         }
         long dias = dias();
+        // Un día se compara con el mismo día de la semana anterior: un sábado
+        // contra un viernes no dice nada en un restaurante.
+        if (dias == 1) {
+            var d = desde.minusWeeks(1);
+            return dia(d, "el " + nombreDia(d));
+        }
         var fin = desde.minusDays(1);
         var inicio = fin.minusDays(dias - 1);
         return new Periodo(inicio, fin, dias == 1 ? nombreDia(inicio) : "los " + dias + " días anteriores");

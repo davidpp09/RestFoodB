@@ -150,6 +150,25 @@ class InterpreteClaudeEnVivoTest {
         assertEquals("ABIERTAS", a.parametros().get("filtro"));
     }
 
+    @Test @Order(17) void diaPorNombre() {
+        var a = unica(pide("¿qué se vendió más el sábado pasado?"), HerramientasAsistente.PLATILLOS_VENDIDOS);
+        assertEquals("DIA_SEMANA", a.parametros().get("periodo"));
+        assertEquals("SABADO", a.parametros().get("dia_semana"));
+        assertNull(a.parametros().get("fecha"), "no debe calcular la fecha");
+    }
+
+    @Test @Order(18) void ultimosDias() {
+        var a = unica(pide("¿cuánto hemos vendido en los últimos 15 días?"), HerramientasAsistente.VENTAS);
+        assertEquals("ULTIMOS_DIAS", a.parametros().get("periodo"));
+        assertEquals(15, ((Number) a.parametros().get("dias")).intValue());
+    }
+
+    @Test @Order(19) void soloDesayuno() {
+        var a = unica(pide("¿qué es lo que más piden en el desayuno esta semana?"), HerramientasAsistente.PLATILLOS_VENDIDOS);
+        assertEquals("DESAYUNO", a.parametros().get("servicio"));
+        assertEquals("ESTA_SEMANA", a.parametros().get("periodo"));
+    }
+
     @Test @Order(6) void ambiguaPreguntaSinCifras() {
         var r = pide("súbele a los tacos");
         // Sin monto no hay cambio posible: debe preguntar, no inventar un número.

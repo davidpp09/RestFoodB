@@ -49,10 +49,29 @@ class PeriodoTest {
         rango(p(Tipo.MES_PASADO).anterior(), "2026-10-01", "2026-10-31");
         rango(p(Tipo.ESTE_MES).anterior(), "2026-11-01", "2026-11-12");
         rango(p(Tipo.SEMANA_PASADA).anterior(), "2026-11-23", "2026-11-29");
-        rango(p(Tipo.HOY).anterior(), "2026-12-11", "2026-12-11");
+        rango(p(Tipo.HOY).anterior(), "2026-12-05", "2026-12-05"); // sábado contra sábado
+        assertEquals("el sábado 5 de diciembre", p(Tipo.HOY).anterior().nombre());
         // 31 de marzo en curso contra febrero, que no tiene 31.
         var marzo = Periodo.resolver(Tipo.ESTE_MES, null, null, null, null, LocalDate.of(2027, 3, 31));
         rango(marzo.anterior(), "2027-02-01", "2027-02-28");
+    }
+
+    @Test @DisplayName("\"el lunes\" es el más reciente antes de hoy; un sábado, \"el sábado\" es el de hace una semana")
+    void diaDeLaSemana() {
+        rango(Periodo.resolver(Tipo.DIA_SEMANA, null, null, null, null, java.time.DayOfWeek.MONDAY, null, HOY), "2026-12-07", "2026-12-07");
+        rango(Periodo.resolver(Tipo.DIA_SEMANA, null, null, null, null, java.time.DayOfWeek.SATURDAY, null, HOY), "2026-12-05", "2026-12-05");
+        rango(Periodo.resolver(Tipo.DIA_SEMANA, null, null, null, null, java.time.DayOfWeek.FRIDAY, null, HOY), "2026-12-11", "2026-12-11");
+        assertThrows(ValidacionException.class, () -> Periodo.resolver(Tipo.DIA_SEMANA, null, null, null, null, null, null, HOY));
+    }
+
+    @Test @DisplayName("\"los últimos 7 días\" incluye hoy y se compara con los 7 anteriores")
+    void ultimosDias() {
+        var siete = Periodo.resolver(Tipo.ULTIMOS_DIAS, null, null, null, null, null, 7, HOY);
+        rango(siete, "2026-12-06", "2026-12-12");
+        assertEquals("los últimos 7 días", siete.nombre());
+        rango(siete.anterior(), "2026-11-29", "2026-12-05");
+        assertThrows(ValidacionException.class, () -> Periodo.resolver(Tipo.ULTIMOS_DIAS, null, null, null, null, null, 0, HOY));
+        assertThrows(ValidacionException.class, () -> Periodo.resolver(Tipo.ULTIMOS_DIAS, null, null, null, null, null, 400, HOY));
     }
 
     @Test @DisplayName("rangos inválidos o enormes se rechazan; los domingos no cuentan como días de servicio")

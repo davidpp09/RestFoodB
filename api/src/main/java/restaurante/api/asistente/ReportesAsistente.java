@@ -6,11 +6,13 @@ import restaurante.api.asistente.ConsultasVentas.VentaPersona;
 import restaurante.api.asistente.ConsultasVentas.VentaPlatillo;
 import restaurante.api.infra.errores.ValidacionException;
 import restaurante.api.orden.OrdenService;
+import restaurante.api.orden.Servicio;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.NumberFormat;
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -36,8 +38,23 @@ public class ReportesAsistente {
     // ───────────────────────── periodo ─────────────────────────
 
     Periodo periodo(Map<String, Object> p) {
+        String dia = p.get("dia_semana") == null ? null : opcion(p, "dia_semana", DIAS);
         return Periodo.resolver(opcion(p, "periodo", Periodo.Tipo.class), entero(p, "mes"), entero(p, "anio"),
-                fecha(p, "fecha"), fecha(p, "fecha_fin"), hoy());
+                fecha(p, "fecha"), fecha(p, "fecha_fin"),
+                dia == null ? null : DayOfWeek.of(List.of(DIAS).indexOf(dia) + 1), entero(p, "dias"), hoy());
+    }
+
+    static final String[] DIAS = {"LUNES", "MARTES", "MIERCOLES", "JUEVES", "VIERNES", "SABADO", "DOMINGO"};
+
+    /** COMIDA, DESAYUNO o null para los dos turnos. */
+    static Servicio servicio(Map<String, Object> p) {
+        if (p.get("servicio") == null) return null;
+        String s = opcion(p, "servicio", "COMIDA", "DESAYUNO", "AMBOS");
+        return "AMBOS".equals(s) ? null : Servicio.valueOf(s);
+    }
+
+    static String deServicio(Servicio s) {
+        return s == null ? "" : s == Servicio.DESAYUNO ? " en el desayuno" : " en la comida";
     }
 
     // ───────────────────────── ventas ─────────────────────────
@@ -80,7 +97,8 @@ public class ReportesAsistente {
             categoria = PlanificadorPrecios.resolverCategoria(categorias, categoriaPedida).orElseThrow(() ->
                     new ValidacionException("No conozco la categoría \"" + categoriaPedida + "\". Las que hay: " + String.join(", ", categorias) + "."));
         }
-        var lista = new ArrayList<>(ventas.porPlatillo(periodo));
+        var servicio = servicio(p);
+        var lista = new ArrayList<>(ventas.porPlatillo(periodo, servicio));
         if (menos) {
             // Lo menos vendido incluye lo que no se vendió nada: eso es lo que más interesa.
             var vendidos = lista.stream().map(VentaPlatillo::nombre).collect(Collectors.toSet());
@@ -93,7 +111,8 @@ public class ReportesAsistente {
                         ? Comparator.comparingLong(VentaPlatillo::cantidad).thenComparing(VentaPlatillo::nombre)
                         : Comparator.comparingLong(VentaPlatillo::cantidad).reversed().thenComparing(VentaPlatillo::nombre))
                 .limit(limite).toList();
-        String titulo = (menos ? "Lo menos vendido" : "Lo más vendido") + (cat == null ? "" : " de " + cat) + " — " + periodo.nombre();
+        String titulo = (menos ? "Lo menos vendido" : "Lo más vendido") + (cat == null ? "" : " de " + cat)
+                + deServicio(servicio) + " — " + periodo.nombre();
         if (filtrados.isEmpty()) {
             String m = "No hubo platillos vendidos " + enPeriodo(periodo) + ".";
             return Tarjeta.reporte(titulo, m, m, List.of(), null);
@@ -110,7 +129,8 @@ public class ReportesAsistente {
     Tarjeta personas(Map<String, Object> p) {
         var periodo = periodo(p);
         String nombre = texto(p, "nombre");
-        List<VentaPersona> lista = ventas.porPersona(periodo);
+        var servicio = servicio(p);
+        List<VentaPersona> lista = ventas.porPersona(periodo, servicio);
         if (nombre != null) {
             lista = PlanificadorPrecios.buscarPorNombre(lista, VentaPersona::nombre, nombre);
             if (lista.isEmpty()) {
@@ -119,7 +139,7 @@ public class ReportesAsistente {
             }
         }
         var ordenadas = lista.stream().sorted(Comparator.comparing(VentaPersona::total).reversed()).limit(MAX_FILAS).toList();
-        String titulo = "Ventas por persona — " + periodo.nombre();
+        String titulo = "Ventas por persona" + deServicio(servicio) + " — " + periodo.nombre();
         if (ordenadas.isEmpty()) {
             String m = "No hubo ventas " + enPeriodo(periodo) + ".";
             return Tarjeta.reporte(titulo, m, m, List.of(), null);

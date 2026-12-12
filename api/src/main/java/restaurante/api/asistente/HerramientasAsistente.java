@@ -59,13 +59,25 @@ public final class HerramientasAsistente {
     private static Object[] periodo() {
         return new Object[]{
                 "periodo", opciones("Periodo que pidió el usuario. MES es un mes por nombre (\"noviembre\"); DIA, una "
-                        + "fecha concreta (\"el 5 de noviembre\"); RANGO, \"del 1 al 15 de noviembre\". "
-                        + "Si no dijo periodo, usa HOY.",
-                        "HOY", "AYER", "ESTA_SEMANA", "SEMANA_PASADA", "ESTE_MES", "MES_PASADO", "MES", "DIA", "RANGO"),
+                        + "fecha con número (\"el 5 de noviembre\"); RANGO, \"del 1 al 15 de noviembre\"; "
+                        + "DIA_SEMANA, un día por su nombre sin número (\"el lunes\", \"el sábado pasado\"); "
+                        + "ULTIMOS_DIAS, \"los últimos 7 días\". Si no dijo periodo, usa HOY.",
+                        "HOY", "AYER", "ESTA_SEMANA", "SEMANA_PASADA", "ESTE_MES", "MES_PASADO", "MES", "DIA", "RANGO",
+                        "DIA_SEMANA", "ULTIMOS_DIAS"),
+                // Texto y no enum: un enum con null es una combinación menos común en modo estricto,
+                // y si la API la rechazara caería TODO el asistente. El backend valida el valor.
+                "dia_semana", textoONulo("Solo si periodo es DIA_SEMANA: LUNES, MARTES, MIERCOLES, JUEVES, VIERNES, "
+                        + "SABADO o DOMINGO, en mayúsculas y sin acento. Nulo si no."),
+                "dias", enteroONulo("Solo si periodo es ULTIMOS_DIAS: cuántos días (\"la última semana\" → 7). Nulo si no."),
                 "mes", enteroONulo("Solo si periodo es MES: número del mes (1-12). Nulo si no."),
                 "anio", enteroONulo("Solo si el usuario dijo el año. Nulo si no lo dijo."),
                 "fecha", textoONulo("Solo para DIA o RANGO: fecha (inicial) en formato AAAA-MM-DD. Nulo si no."),
                 "fecha_fin", textoONulo("Solo para RANGO: fecha final en formato AAAA-MM-DD. Nulo si no.")};
+    }
+
+    private static Map<String, Object> servicio() {
+        return opciones("DESAYUNO o COMIDA si preguntó solo por un turno (\"en el desayuno\"); si no, AMBOS.",
+                "AMBOS", "DESAYUNO", "COMIDA");
     }
 
     private static Object[] mas(Object[] a, Object... b) {
@@ -123,13 +135,15 @@ public final class HerramientasAsistente {
                             + "\"¿qué no se vende?\", \"top 5 de bebidas\".",
                     ordenadas(mas(periodo(),
                             "orden", opciones("MAS para lo más vendido, MENOS para lo menos vendido.", "MAS", "MENOS"),
+                            "servicio", servicio(),
                             "categoria", textoONulo("Categoría exacta de la lista, si la mencionó. Nulo si no."),
                             "cuantos", enteroONulo("Cuántos platillos mostrar si lo dijo (\"top 5\" → 5). Nulo si no.")))),
             new Definicion(VENTAS_PERSONA,
                     "Ventas por mesera o repartidor en un periodo: cuentas y total de cada uno. Para \"¿quién vendió "
                             + "más?\", \"¿cuánto vendió Ana esta semana?\".",
                     ordenadas(mas(periodo(),
-                            "nombre", textoONulo("Nombre de la persona si preguntó por una. Nulo para ver a todos.")))),
+                            "nombre", textoONulo("Nombre de la persona si preguntó por una. Nulo para ver a todos."),
+                            "servicio", servicio()))),
             new Definicion(CANCELADOS,
                     "Platillos cancelados en un periodo, por persona y el más cancelado.",
                     ordenadas(periodo())),
