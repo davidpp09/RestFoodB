@@ -18,6 +18,10 @@ public interface ProductoRepository extends JpaRepository<Producto,Long> {
     @Query("SELECT p FROM producto p JOIN FETCH p.categoria WHERE p.eliminado = false")
     List<Producto> findAllWithCategoria();
 
+    /** Los quitados de la carta (borrado suave), para poder reactivarlos. */
+    @Query("SELECT p FROM producto p JOIN FETCH p.categoria WHERE p.eliminado = true")
+    List<Producto> findEliminadosWithCategoria();
+
     @Query("SELECT COUNT(p) FROM producto p WHERE p.categoria.id_categorias = :categoriaId AND p.disponibilidad = true AND p.eliminado = false")
     long countActivosPorCategoria(@Param("categoriaId") Long categoriaId);
 
